@@ -1,0 +1,38 @@
+# Private planning and local agent rules (not part of the public repo)
+PROJECT-BRIEF.md
+CLAUDE.LOCAL.md
+CLAUDE.local.md
+PROGRESS.md
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+*.egg-info/
+
+# Data and model artifacts (downloaded or generated, never committed)
+data/raw/
+data/processed/
+models/
+*.onnx
+*.gguf
+*.safetensors
+*.bin
+
+# Experiment outputs and run logs
+logs/
+runs/
+outputs/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Secrets
+.env
+.env.*

@@ -1,0 +1,7 @@
+# Store text files with LF line endings in the repo (also checked out as LF), so diffs are
+# clean across Windows, Linux and Colab.
+* text=auto eol=lf
+*.ipynb text eol=lf
+*.png binary
+*.joblib binary
+*.onnx binary

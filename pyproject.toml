@@ -1,0 +1,30 @@
+[project]
+name = "clause-xray"
+version = "0.1.0"
+description = "Topic classification and completeness check for German consumer contract clauses (AGB), offline-first."
+authors = [
+    { name = "mutabalShawandar", email = "omar.github999@gmail.com" }
+]
+requires-python = ">=3.11"
+# Loose lower bounds on purpose: Colab ships its own numpy/pandas/sklearn and we don't want
+# `pip install` there to replace them. Exact local versions are pinned in uv.lock.
+dependencies = [
+    "joblib>=1.3",
+    "numpy>=1.26",
+    "pandas>=2.2",
+    "requests>=2.31",
+    "scikit-learn>=1.5",
+]
+
+[project.scripts]
+clause-xray = "clause_xray.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.12.9,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+]

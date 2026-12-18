@@ -1,0 +1,153 @@
+"""Command line entry point: ``clause-xray [-v|-q] download | split | baseline``.
+
+Each subcommand is one step of milestone 1, in this order:
+    uv run clause-xray download   # fetch + checksum the AGB-DE CSV (cached afterwards)
+    uv run clause-xray split      # create data/splits/splits.json (once; it is committed)
+    uv run clause-xray baseline   # train/evaluate TF-IDF baseline, write reports/baseline.*
+
+Progress goes to the terminal via logging; a full DEBUG log of every run is written to logs/.
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+import time
+
+from clause_xray import data, splits
+from clause_xray.log import setup_logging, step
+
+log = logging.getLogger("clause_xray.cli")
+
+
+def cmd_download(args: argparse.Namespace) -> int:
+    with step("Download AGB-DE"):
+        path = data.download(force=args.force)
+    log.info("Dataset ready at %s (checksum verified)", path)
+    return 0
+
+
+def cmd_split(args: argparse.Namespace) -> int:
+    # The split file is shared by every model (baseline here, encoders on Colab later).
+    # Regenerating it would make old and new scores incomparable, so it needs --force.
+    if splits.DEFAULT_SPLITS.exists() and not args.force:
+        log.error(
+            "%s exists. It is the shared split for all models; use --force only if you mean to change it.",
+            splits.DEFAULT_SPLITS,
+        )
+        return 1
+    with step("Load data"):
+        df = data.load(data.download())
+    with step(f"Build contract-level split (seed {args.seed})"):
+        s = splits.make_splits(df, seed=args.seed)
+        path = splits.save_splits(s)
+        d = splits.attach_splits(df, s)
+    test = d[d["is_test"]]
+    log.info("Wrote %s", path)
+    log.info(
+        "  test  : %4d clauses, %2d contracts", len(test), test["contract"].nunique()
+    )
+    for k, g in d[~d["is_test"]].groupby("fold"):
+        log.info(
+            "  fold %d: %4d clauses, %2d contracts", k, len(g), g["contract"].nunique()
+        )
+    missing = sorted(set(d["label"]) - set(test["label"]))
+    if missing:
+        log.warning("Topics with no clause in the test set: %s", ", ".join(missing))
+    return 0
+
+
+def cmd_baseline(args: argparse.Namespace) -> int:
+    # Imported here so `download`/`split` start fast without loading the experiment code.
+    from clause_xray.experiments import run_baseline, write_reports
+
+    with step("Load data and split"):
+        df = data.load(data.download())
+        df = splits.attach_splits(df, splits.load_splits())
+    r = run_baseline(df)
+    jp, mp = write_reports(r)
+    log.info("Wrote %s and %s", jp, mp)
+
+    # Final summary: the three numbers that matter, side by side.
+    log.info("Summary                      accuracy  macro-F1  text-leak")
+    for key, name in (
+        ("random_split_cv", "random clause split (CV)"),
+        ("contract_split_cv", "contract split (CV)"),
+        ("held_out_test", "held-out test contracts"),
+    ):
+        m = r[key]
+        log.info(
+            "  %-26s %7.3f  %8.3f  %8.1f%%",
+            name,
+            m["accuracy"],
+            m["macro_f1"],
+            100 * m["exact_text_leak_rate"],
+        )
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(
+        prog="clause-xray",
+        description="Clause X-ray: German AGB clause topic classifier.",
+    )
+    verbosity = p.add_mutually_exclusive_group()
+    verbosity.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        help="show DEBUG details in the terminal",
+    )
+    verbosity.add_argument(
+        "-q", "--quiet", action="store_true", help="only warnings and errors"
+    )
+    p.add_argument(
+        "--no-log-file", action="store_true", help="do not write a log file to logs/"
+    )
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    d = sub.add_parser("download", help="download and verify the AGB-DE CSV")
+    d.add_argument("--force", action="store_true", help="download again even if cached")
+    d.set_defaults(func=cmd_download)
+
+    s = sub.add_parser("split", help="create the contract-level split file")
+    s.add_argument("--seed", type=int, default=splits.SEED)
+    s.add_argument(
+        "--force", action="store_true", help="overwrite the existing split file"
+    )
+    s.set_defaults(func=cmd_split)
+
+    b = sub.add_parser("baseline", help="train and evaluate the TF-IDF baseline")
+    b.set_defaults(func=cmd_baseline)
+
+    args = p.parse_args(argv)
+    log_path = setup_logging(
+        verbosity=1 if args.verbose else -1 if args.quiet else 0,
+        command=args.cmd,
+        log_file=not args.no_log_file,
+    )
+    if log_path:
+        log.debug("Log file: %s", log_path)
+    log.debug("Python %s, argv: %s", sys.version.split()[0], sys.argv)
+
+    t0 = time.perf_counter()
+    try:
+        rc = args.func(args)
+    except Exception:
+        # Full traceback goes to the log file; the terminal gets it too, plus where to look.
+        log.exception("'%s' failed", args.cmd)
+        if log_path:
+            log.error("Full log: %s", log_path)
+        return 1
+    log.info(
+        "Finished '%s' in %.1fs%s",
+        args.cmd,
+        time.perf_counter() - t0,
+        f"  (log: {log_path})" if log_path else "",
+    )
+    return rc
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
