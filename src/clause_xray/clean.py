@@ -19,8 +19,13 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from typing import overload
 
 import pandas as pd
+
+# Missing values as pandas gives them (NaN for a missing title) or as Python code may pass
+# them. The column-level entry points return these unchanged.
+_Missing = float | None
 
 # ---------------------------------------------------------------------------
 # 1. Unicode and invisible characters
@@ -67,12 +72,17 @@ def remove_control_chars(text: str) -> str:
 _SECTION_NUMBER_QMARK = re.compile(r"(?<=\d)\?(?=[A-Za-zÄÖÜäöüß])")
 # Also seen: decomposed umlauts (u + U+0308) where the combining mark became "?":
 # "fu?llen", "zuru?ck", "gema?ß". A vowel a/o/u followed by "?" and a lowercase letter is
-# never valid German, but it is valid inside URLs ("invoice?fee=0"), so URLs are skipped.
+# almost never valid German, but it is valid inside URLs ("invoice?fee=0"), so URLs are
+# skipped. Known limit: a question mark typed without a space after a word ending in a/o/u
+# ("Wo?und") is "repaired" too ("Wöund"); AGB-DE has no such case.
 _LOST_UMLAUT = re.compile(r"([aouAOU])\?(?=[a-zäöüß])")
 _UMLAUT = {"a": "ä", "o": "ö", "u": "ü", "A": "Ä", "O": "Ö", "U": "Ü"}
-_URL = re.compile(
-    r"(?:https?://|www\.)\S+|\b[\w.-]+\.(?:com|de|net|org|eu)/\S*", re.IGNORECASE
-)
+
+# Domain names: labels are bounded ({1,63}, at most 10 dots, as in DNS) on purpose. With an
+# unbounded "[\w.-]+\." the regex engine retries from every position of a long space-free
+# token ("a.a.a.a..."), which is quadratic: 40k characters took ~30 s. Bounded, it is linear.
+_DOMAIN = r"\b(?:[\w-]{1,63}\.){0,10}[\w-]{2,63}\.(?:com|de|net|org|eu|info)\b"
+_URL = re.compile(rf"(?:https?://|www\.)\S+|{_DOMAIN}/\S*", re.IGNORECASE)
 
 
 def repair_lost_chars(text: str) -> str:
@@ -129,13 +139,22 @@ def normalize_whitespace(text: str, keep_newlines: bool = True) -> str:
     return text.strip()
 
 
-def clean_text(text: str) -> str:
+@overload
+def clean_text(text: str) -> str: ...
+@overload
+def clean_text(text: _Missing) -> _Missing: ...
+def clean_text(text):
     """Apply all *fixing* steps in a safe order. Does not mask or lowercase.
 
     Order matters: Unicode first (so later regexes see composed characters), control chars
     before whitespace (they become spaces that must then be collapsed), repairs before
     whitespace (the repair inserts a space).
+
+    Missing values (None/NaN, e.g. the 12 missing titles) are returned unchanged, so the
+    function can be mapped over a column directly. The single steps above are str-only.
     """
+    if not isinstance(text, str):
+        return text
     text = normalize_unicode(text)
     text = remove_control_chars(text)
     text = repair_lost_chars(text)
@@ -158,10 +177,10 @@ KEEP_URL_DOMAINS = (
     "trustedshops.",
     "verbraucher-schlichter.de",
 )
+# The last label before the TLD needs 2+ characters so that "z.B.de" is not a URL.
+# Known limit: abbreviations glued to a TLD-like word ("bzw.com") are still masked.
 _URL_ANY = re.compile(
-    r"(?:https?://|www\.)\S+[\w/]"
-    r"|\b[\w-]+(?:\.[\w-]+)*\.(?:com|de|net|org|eu|info)\b(?:/\S*[\w/])?",
-    re.IGNORECASE,
+    rf"(?:https?://|www\.)\S+[\w/]|{_DOMAIN}(?:/\S*[\w/])?", re.IGNORECASE
 )
 
 
@@ -176,21 +195,29 @@ _MASKS: list[tuple[str, re.Pattern[str]]] = [
     ("[NAME]", re.compile(r"<<\s*name\s*>>", re.IGNORECASE)),
     ("[ORT]", re.compile(r"<<\s*stadt\s*>>", re.IGNORECASE)),
     ("[STRASSE]", re.compile(r"<<\s*strasse\s*>>", re.IGNORECASE)),
-    ("[EMAIL]", re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b")),
+    # Bounded like _DOMAIN (local part max 64 chars) to stay linear on long tokens.
+    ("[EMAIL]", re.compile(r"\b[\w.+-]{1,64}@(?:[\w-]{1,63}\.){1,10}[\w-]{2,63}\b")),
     ("[URL]", _URL_ANY),
     # Country code + 2 digits + digit groups: IBANs, but also VAT IDs ("DE398517849" with
     # spaces) and SEPA creditor IDs. All are identifiers without topic meaning, hence "[ID]".
     ("[ID]", re.compile(r"\b[A-Z]{2}\d{2}(?: ?[\dA-Z]{2,4}){3,8}\b")),
     # Phone/fax: German numbers start with 0 or +; at least 9 characters so that years,
-    # regulation numbers ("2016/679"), prices and section numbers are not hit.
-    ("[TELEFON]", re.compile(r"(?<![\w.,])(?:\+\d{1,3}|0)[\d /()-]{7,}\d(?!\w|,\d)")),
+    # regulation numbers ("2016/679"), prices and section numbers are not hit. At most 25
+    # characters, which also keeps the regex linear on long digit runs.
+    # Known limit: any 9+ digit number starting with 0 is masked, e.g. an invoice number
+    # "Rechnungsnr. 0123456789"; without context it looks exactly like a phone number.
+    ("[TELEFON]", re.compile(r"(?<![\w.,])(?:\+\d{1,3}|0)[\d /()-]{7,25}\d(?!\w|,\d)")),
     # Postcode only right before a city placeholder: a bare 5-digit number is too ambiguous.
     # (AGB-DE anonymized postcodes as "000000", six digits, hence \d{5,6}.)
     ("[PLZ]", re.compile(r"\b\d{5,6}(?=\s+\[ORT\])")),
 ]
 
 
-def mask_entities(text: str) -> str:
+@overload
+def mask_entities(text: str) -> str: ...
+@overload
+def mask_entities(text: _Missing) -> _Missing: ...
+def mask_entities(text):
     """Replace placeholders and contact details with neutral bracket tokens.
 
     Why: AGB-DE was anonymized with ``<<NAME>>``, ``<<STADT>>``, ``example.com``,
@@ -200,7 +227,10 @@ def mask_entities(text: str) -> str:
     on masked AGB-DE sees the same kind of input at inference time. Real shop names cannot
     be found by regex; that part of the domain shift remains. URLs of public services
     (see ``KEEP_URL_DOMAINS``) are kept because they carry topic information.
+    Missing values are returned unchanged.
     """
+    if not isinstance(text, str):
+        return text
     for token, pattern in _MASKS:
         text = pattern.sub(_mask_url if token == "[URL]" else token, text)
     return text
@@ -212,19 +242,24 @@ def mask_entities(text: str) -> str:
 
 # Leading enumeration: "(1)", "2.1", "4.2.", "§ 3", "a)", "IV." - shops renumber copied
 # template clauses, so the number must not make two otherwise identical clauses differ.
+# Applied *before* lowercasing: the Roman-numeral branch relies on capitals, otherwise a
+# lowercased "i." or "v." could not be told apart from a word.
 _LEADING_ENUM = re.compile(
     r"^\s*(?:§\s*)?(?:\(?\d+(?:\.\d+)*\.?\)?|\(?[a-zA-Z]\)|[IVX]+\.)\s*"
 )
 
 
-def dedup_key(text: str) -> str:
+def dedup_key(text: str | None | float) -> str:
     """Return an aggressive normalization of ``text`` for finding near-duplicates.
 
-    clean_text + mask_entities + lowercase + leading enumeration removed + punctuation
+    clean_text + mask_entities + leading enumeration removed + lowercase + punctuation
     removed + whitespace collapsed. Only for *comparing* texts, never as model input.
+    Missing values and texts without words give ``""``, which means "no key": the
+    duplicate helpers below never group rows on an empty key.
     """
-    text = mask_entities(clean_text(text)).lower()
-    text = _LEADING_ENUM.sub("", text)
+    if not isinstance(text, str):
+        return ""
+    text = _LEADING_ENUM.sub("", mask_entities(clean_text(text))).lower()
     text = re.sub(r"[^\w\[\]]+", " ", text)
     return re.sub(r"\s+", " ", text).strip()
 
@@ -233,19 +268,32 @@ _EXCEL_ERRORS = {"#NAME?", "#VALUE!", "#REF!", "#DIV/0!", "#N/A", "#NUM!", "#NUL
 _LABEL_LIKE = re.compile(r"^[a-z]+[A-Za-z]*:[a-z]+[A-Za-z]*$")
 
 
-def artifact_reason(text: str) -> str | None:
+def is_label_string(text: str | None | float) -> bool:
+    """True if ``text`` is a topic:subtopic label such as ``"payment:methods"``.
+
+    Such strings appear in AGB-DE in place of a clause text (1 row) and of a title (9 rows).
+    A label in the title is worse than noise: the title is part of the model input, so the
+    annotation would leak into the features.
+    """
+    return isinstance(text, str) and bool(_LABEL_LIKE.match(text.strip()))
+
+
+def artifact_reason(text: str | None | float) -> str | None:
     """Return why ``text`` is not a real clause, or None if it looks fine.
 
     Catches the three broken rows found in AGB-DE: an empty text, a spreadsheet error value
     (``#NAME?``: the cell started with "=" or "-" and a spreadsheet tried to evaluate it)
     and a subtopic label pasted into the text column (``withdrawal:effects``).
     """
-    s = text.strip()
+    if not isinstance(text, str):
+        return "missing"
+    # Control characters count as empty: "\x00" alone is not a clause either.
+    s = remove_control_chars(text).strip()
     if not s:
         return "empty"
     if s in _EXCEL_ERRORS:
         return "spreadsheet error value"
-    if _LABEL_LIKE.match(s):
+    if is_label_string(s):
         return "label instead of text"
     return None
 
@@ -266,21 +314,39 @@ def fix_subtopics(subtopics: str | float) -> str | float:
     )
 
 
+def _has_key(df: pd.DataFrame, key: str) -> pd.Series:
+    # NaN and "" mean "no key" (see dedup_key): such rows are never grouped together,
+    # otherwise every empty or missing text would look like one big duplicate group.
+    return df[key].notna() & (df[key].astype(str) != "")
+
+
 def label_conflicts(df: pd.DataFrame, key: str, label: str = "topics") -> pd.DataFrame:
     """Rows whose ``key`` value occurs with more than one distinct ``label``.
 
     With ``key`` = a dedup key this lists (near-)identical texts annotated differently,
-    i.e. label noise. Returned sorted by key so each group sits together.
+    i.e. label noise. Returned sorted by key so each group sits together. Rows without a
+    key are ignored; ``df`` is not modified.
     """
-    n_labels = df.groupby(key)[label].transform("nunique")
-    return df[n_labels > 1].sort_values([key, "contract"])
+    keyed = df[_has_key(df, key)]
+    n_labels = keyed.groupby(key)[label].transform("nunique")
+    return keyed[n_labels > 1].sort_values([key, "contract"])
 
 
-def majority_label(df: pd.DataFrame, key: str, label: str = "label") -> pd.Series:
+def majority_label(
+    df: pd.DataFrame,
+    key: str,
+    label: str = "label",
+    voters: pd.Series | None = None,
+) -> pd.Series:
     """For each row, the most frequent ``label`` among rows with the same ``key``.
 
-    Returns NaN where the group has a tie, because then there is no evidence for either
-    label and the row should be reviewed (or dropped) rather than silently relabelled.
+    ``voters`` is a boolean mask of the rows allowed to vote (default: all). To relabel
+    training data, pass the dev/train rows only (e.g. ``~df["is_test"]``): if test rows
+    voted, their gold labels would flow into the training labels, a leak.
+
+    Returns NaN where the voters tie (no evidence for either label: review or drop the row
+    rather than relabel it silently), where no voter shares the key, and for rows without
+    a key. The result is aligned with ``df``.
     """
 
     def vote(s: pd.Series) -> object:
@@ -289,7 +355,9 @@ def majority_label(df: pd.DataFrame, key: str, label: str = "label") -> pd.Serie
             return float("nan")
         return counts.index[0]
 
-    return df.groupby(key)[label].transform(vote)
+    mask = _has_key(df, key) if voters is None else _has_key(df, key) & voters
+    votes = df[mask].groupby(key)[label].agg(vote)
+    return df[key].map(votes).where(_has_key(df, key))
 
 
 def merge_within_contract_duplicates(df: pd.DataFrame, key: str) -> pd.DataFrame:
@@ -297,10 +365,18 @@ def merge_within_contract_duplicates(df: pd.DataFrame, key: str) -> pd.DataFrame
 
     Why merge instead of drop: in AGB-DE some annotators gave a clause a second topic by
     duplicating the row (same text, one topic per copy) instead of writing "a,b". Dropping
-    the copies would lose that topic; keeping them over-weights the contract. The merged row
-    keeps the first copy's columns, ``topic_list`` becomes the union of all copies' topics in
-    order of appearance (so ``label``, the first topic, is the first copy's), and ``void`` is
-    1 if any copy is void. Expects the columns added by ``data.load``.
+    the copies would lose that topic; keeping them over-weights the contract.
+
+    The merged row keeps the first copy's columns, except:
+    - ``topic_list``: union of all copies' topics in order of appearance (so ``label``, the
+      first topic, is the first copy's); ``topics`` and ``label`` are rebuilt from it.
+    - ``void``: 1 if any copy is void.
+    - ``merged_ids``: list of the ``id`` of every copy, so each merge is traceable.
+    - ``merged_titles``: distinct titles of the copies (copies can sit under different
+      headings; only the first title stays in ``title``).
+
+    Rows without a key (NaN or "") are passed through unmerged. Row order follows ``df``.
+    Expects the columns added by ``data.load``; ``df`` is not modified.
     """
 
     def union(lists: pd.Series) -> list[str]:
@@ -309,12 +385,29 @@ def merge_within_contract_duplicates(df: pd.DataFrame, key: str) -> pd.DataFrame
             seen.extend(t for t in topics if t not in seen)
         return seen
 
-    groups = df.groupby(["contract", key], sort=False)
-    out = df.drop_duplicates(["contract", key]).copy()
+    def distinct(s: pd.Series) -> list:
+        return list(dict.fromkeys(s.tolist()))
+
+    has_key = _has_key(df, key)
+    keyed, unkeyed = df[has_key], df[~has_key].copy()
+    groups = keyed.groupby(["contract", key], sort=False)
+    out = keyed.drop_duplicates(["contract", key]).copy()
     pos = pd.MultiIndex.from_frame(out[["contract", key]])
-    out["topic_list"] = groups["topic_list"].agg(union).reindex(pos).to_numpy()
+
+    def per_group(series: pd.Series) -> list:
+        # Align a per-group aggregate with the first-copy rows in ``out``.
+        return list(series.reindex(pos))
+
+    out["topic_list"] = per_group(groups["topic_list"].agg(union))
     out["topics"] = out["topic_list"].str.join(",")
     out["label"] = out["topic_list"].str[0]
     if "void" in out:
-        out["void"] = groups["void"].max().reindex(pos).to_numpy()
-    return out
+        out["void"] = per_group(groups["void"].max())
+    out["merged_ids"] = per_group(groups["id"].agg(list))
+    unkeyed["merged_ids"] = [[i] for i in unkeyed["id"]]
+    if "title" in out:
+        out["merged_titles"] = per_group(groups["title"].agg(distinct))
+        unkeyed["merged_titles"] = [[t] for t in unkeyed["title"]]
+
+    result = pd.concat([out, unkeyed])
+    return result.loc[df.index[df.index.isin(result.index)]]

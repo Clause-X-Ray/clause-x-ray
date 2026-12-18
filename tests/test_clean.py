@@ -1,10 +1,15 @@
 import math
+import random
+import re
+import time
 import unicodedata
 
+import numpy as np
 import pandas as pd
 import pytest
 
 from clause_xray import clean
+from clause_xray.data import DEFAULT_CSV
 
 
 def test_normalize_unicode_composes_umlauts():
@@ -175,30 +180,148 @@ def test_majority_label(dup_df):
     assert out.iloc[5] == "z"
 
 
-def test_merge_within_contract_duplicates():
+@pytest.fixture
+def merge_df() -> pd.DataFrame:
     df = pd.DataFrame(
         {
-            "contract": [1, 1, 1, 2, 2],
-            "key": ["a", "a", "a", "a", "b"],
+            "id": [10, 11, 12, 13, 14, 15, 16, 17],
+            "contract": [1, 1, 1, 2, 2, 3, 3, 3],
+            "key": ["a", "a", "a", "a", "b", np.nan, np.nan, ""],
+            "title": ["T1", "T2", "T1", "T", "T", "x", "y", "z"],
             "topic_list": [
                 ["delivery"],
                 ["delivery"],
                 ["warranty"],
                 ["payment"],
                 ["prices"],
+                ["age"],
+                ["changes"],
+                ["description"],
             ],
-            "void": [0.0, 1.0, 0.0, 0.0, 0.0],
+            "void": [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            "fold": [4, 4, 4, 2, 2, 1, 1, 1],
         }
     )
     df["topics"] = df["topic_list"].str.join(",")
     df["label"] = df["topic_list"].str[0]
-    out = clean.merge_within_contract_duplicates(df, "key")
-    assert len(out) == 3
+    return df
+
+
+def test_merge_within_contract_duplicates(merge_df):
+    before = merge_df.copy(deep=True)
+    out = clean.merge_within_contract_duplicates(merge_df, "key")
+    # 3 copies -> 1 row; contract 2 untouched; NaN/"" keys passed through unmerged.
+    assert out["id"].tolist() == [10, 13, 14, 15, 16, 17]
     first = out.iloc[0]
     assert first["topic_list"] == ["delivery", "warranty"]
     assert first["topics"] == "delivery,warranty"
     assert first["label"] == "delivery"
     assert first["void"] == 1.0
+    assert first["merged_ids"] == [10, 11, 12]
+    assert first["merged_titles"] == ["T1", "T2"]
     # Same text in another contract is not merged: that is template reuse, not a duplicate row.
     assert out.iloc[1]["topics"] == "payment"
-    assert len(df) == 5  # input untouched
+    # Rows without a key keep their own topics, and other columns are preserved.
+    assert out["topics"].tolist()[3:] == ["age", "changes", "description"]
+    assert out["merged_ids"].tolist()[3:] == [[15], [16], [17]]
+    assert out["fold"].tolist() == [4, 2, 2, 1, 1, 1]
+    assert out["title"].tolist() == ["T1", "T", "T", "x", "y", "z"]
+    pd.testing.assert_frame_equal(merge_df, before)  # input untouched
+
+
+def test_label_conflicts_ignores_empty_keys_and_does_not_mutate(dup_df):
+    df = pd.concat(
+        [
+            dup_df,
+            pd.DataFrame(
+                {
+                    "contract": [7, 8],
+                    "key": ["", ""],
+                    "topics": ["p", "q"],
+                    "label": ["p", "q"],
+                }
+            ),
+        ],
+        ignore_index=True,
+    )
+    before = df.copy(deep=True)
+    out = clean.label_conflicts(df, "key")
+    assert set(out["key"]) == {"a", "b"}
+    pd.testing.assert_frame_equal(df, before)
+
+
+def test_majority_label_votes_only_from_voters(dup_df):
+    # Rows 0-2 share key "a": payment, payment, prices. If only rows 1-2 may vote, it's a tie.
+    voters = pd.Series([False, True, True, True, True, True])
+    out = clean.majority_label(dup_df, "key", voters=voters)
+    assert out.iloc[:3].isna().all()
+    # Rows that cannot vote still get the voters' decision (here: key "c" has a voter).
+    voters = pd.Series([True, True, True, True, True, False])
+    out = clean.majority_label(dup_df, "key", voters=voters)
+    assert out.iloc[0] == "payment"
+    assert pd.isna(out.iloc[5])  # nobody with key "c" voted
+
+
+def test_dedup_key_strips_roman_numerals_before_lowercasing():
+    assert clean.dedup_key("IV. Gewährleistung") == "gewährleistung"
+    assert clean.dedup_key("I. Allgemeines") == "allgemeines"
+    assert clean.dedup_key("Ihre Rechte") == "ihre rechte"  # a word, not a numeral
+
+
+def test_missing_values_pass_through():
+    assert clean.clean_text(None) is None
+    assert math.isnan(clean.clean_text(float("nan")))
+    assert clean.mask_entities(None) is None
+    assert clean.dedup_key(float("nan")) == ""
+    assert clean.artifact_reason(float("nan")) == "missing"
+    assert clean.artifact_reason("\x00") == "empty"
+
+
+def test_is_label_string():
+    assert clean.is_label_string("payment:methods")
+    assert clean.is_label_string(" withdrawal:effects ")
+    assert not clean.is_label_string("Hinweis: Zahlung")
+    assert not clean.is_label_string(float("nan"))
+
+
+def test_mask_entities_abbreviations_are_not_urls():
+    assert clean.mask_entities("z.B.de") == "z.B.de"
+    assert (
+        clean.mask_entities("Zahlung z.B. per Rechnung") == "Zahlung z.B. per Rechnung"
+    )
+
+
+@pytest.mark.parametrize(
+    "evil",
+    ["a." * 20000, "a@" * 20000, "0 " * 20000, "a" * 40000 + ".de", "1.1?" * 10000],
+)
+def test_regexes_stay_linear_on_long_tokens(evil):
+    # Unbounded patterns took ~30 s on 40k characters ("a."*20000); bounded, it's ms.
+    start = time.perf_counter()
+    clean.dedup_key(evil)  # runs clean_text and mask_entities, i.e. every regex
+    assert time.perf_counter() - start < 1.0
+
+
+_ALPHABET = "abcuoAOUäöüßxyzÄ019 .,;:-()/§%&!?'\"\n\t_…<>@" + "\x02\u00a0\u00ad"
+
+
+def _skeleton(s: str) -> str:
+    # What clean_text may change: whitespace, control/invisible chars, fill characters,
+    # "?" after a digit or vowel (the repairs) and a/o/u -> ä/ö/ü. Remove/fold all of that;
+    # everything else must survive unchanged and in order.
+    s = re.sub(r"[\s_….?\x00-\x1f\u00ad]", "", s)
+    return s.translate(str.maketrans("äöüÄÖÜ", "aouAOU"))
+
+
+def test_clean_text_only_changes_whitespace_and_known_repairs():
+    rng = random.Random(0)
+    for _ in range(2000):
+        s = "".join(rng.choice(_ALPHABET) for _ in range(rng.randint(0, 60)))
+        assert _skeleton(clean.clean_text(s)) == _skeleton(s), repr(s)
+
+
+@pytest.mark.skipif(not DEFAULT_CSV.exists(), reason="dataset not downloaded")
+def test_clean_text_on_real_data_only_changes_whitespace_and_known_repairs():
+    texts = pd.read_csv(DEFAULT_CSV, encoding="utf-8")["text"]
+    for s in texts:
+        assert _skeleton(clean.clean_text(s)) == _skeleton(s)

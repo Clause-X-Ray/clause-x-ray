@@ -20,6 +20,22 @@ Newest entries on top. Copy the template below for each new entry.
 
 <!-- Entries go below this line -->
 
+### 2026-12-18: Label leaks into the model input through the title
+
+- **Area:** data
+- **Symptom:** found in review, missed by the first EDA pass: 9 rows have a subtopic label as their `title` (ids 2269, 2490, 3308, 3537, 3552, 3553, 3559, 3561, 3682, e.g. `payment:methods`). Ids 3552/3553 are titled `payment:methods` but labelled `conclusionOfContract`.
+- **Cause:** annotation values ended up in the title column. Because `input_text = title + "\n" + text`, the model reads the annotation as a feature.
+- **Fix:** `clean.is_label_string` detects them; the notebook recommends blanking these titles (step 2) and shows the rows in section 4.2.
+- **Lesson:** run every artifact check on *all* columns that feed the model, not just `text`.
+
+### 2026-12-18: Quadratic regex on long tokens in `clean.py`
+
+- **Area:** data
+- **Symptom:** found in review: `mask_entities`/`repair_lost_chars` took 23-31 s on a 40k-character token like `"a." * 20000`.
+- **Cause:** unbounded patterns such as `\b[\w.-]+\.(?:com|de)` and `[\w.+-]+@`: from every start position the engine scans to the end of the token and backtracks, which is O(n²).
+- **Fix:** bounded repetitions modelled on DNS limits (`[\w-]{1,63}`, at most 10 dots, e-mail local part `{1,64}`, phone `{7,25}`). Tests with adversarial 40k-character inputs must finish in under 1 s ([test_clean.py](../tests/test_clean.py)).
+- **Lesson:** user-uploaded text (PDF extracts) can contain huge space-free runs; bound every `+`/`*` in patterns that are not anchored.
+
 ### 2026-12-18: Duplicated rows used as a second topic (within-contract duplicates)
 
 - **Area:** data
