@@ -28,3 +28,8 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.8",
 ]
+notebook = [
+    "ipykernel>=7.4.0",
+    "matplotlib>=3.11.2",
+    "nbconvert>=7.18.0",
+]

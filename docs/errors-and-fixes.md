@@ -20,6 +20,38 @@ Newest entries on top. Copy the template below for each new entry.
 
 <!-- Entries go below this line -->
 
+### 2026-12-18: Duplicated rows used as a second topic (within-contract duplicates)
+
+- **Area:** data
+- **Symptom:** 23 groups of identical clauses inside one contract (28 extra rows). In 9 of them the copies carry different topics, e.g. contract 51 has the same clause three times as delivery, delivery, warranty.
+- **Cause:** annotators gave a clause a second topic by duplicating the row instead of writing `delivery,warranty` in `topics`.
+- **Fix:** `clean.merge_within_contract_duplicates` merges the copies into one row with the union of topics, instead of `drop_duplicates`, which would lose the second topic ([clean.py](../src/clause_xray/clean.py), notebook section 7). Not wired into the pipeline yet.
+- **Lesson:** before dropping duplicates, check whether the copies differ in their labels.
+
+### 2026-12-18: Broken rows and "?" encoding damage in AGB-DE
+
+- **Area:** data
+- **Symptom:** three rows are not clauses: text `'#NAME?'` (id 389), text `'withdrawal:effects'` (id 315), text `'\n'` (id 3671). 76 rows in two contracts read `1.1?Diese ...`, and 2 rows contain `fu?llen`, `zuru?ck`, `gema?ß`.
+- **Cause:** `#NAME?` is a spreadsheet error: a cell starting with `=`/`-` was evaluated as a formula, so the original text is lost. The `?` characters come from a lossy charset conversion upstream: the separator after section numbers, and the combining diaeresis of decomposed (NFD) umlauts, became `?`. The CSV itself is valid UTF-8 and NFC.
+- **Fix:** `clean.artifact_reason` flags the broken rows; `clean.repair_lost_chars` restores `1.1 Diese` and `zurück` and skips URLs, where `?` is legitimate (`invoice?fee=0`).
+- **Lesson:** a valid encoding does not mean undamaged text: search for `\w\?\w` patterns, not only for mojibake.
+
+### 2026-12-18: pandas Styler drops `<<NAME>>` from notebook tables
+
+- **Area:** evaluation (notebook)
+- **Symptom:** in the styled DataFrames of `01_data_exploration.ipynb`, `<<NAME>>` and `< 5` disappeared (e.g. "Maps >, example.com, ..."); plain `print` showed them fine.
+- **Cause:** `DataFrame.style` writes cell values into HTML without escaping by default, so the browser parses `<<NAME>>` as a tag. Captions and index labels are not escaped either.
+- **Fix:** `style.format(..., escape="html")`, `format_index(escape="html")` and `set_caption(html.escape(caption))` in the notebook's `tbl()` helper.
+- **Lesson:** always pass `escape="html"` when styling free text.
+
+### 2026-12-18: joblib/loky prints `KeyError: ...joblib_memmapping_folder...` on Windows
+
+- **Area:** evaluation (notebook)
+- **Symptom:** `nbconvert --execute` succeeded, but stderr showed several tracebacks from `loky/backend/resource_tracker.py`, line 386, `del cache[rtype][name]` -> `KeyError: '...\Temp\joblib_memmapping_folder_...'`.
+- **Cause:** with `n_jobs=-1`, loky registers temp folders for memmapping; on Windows its resource tracker tries to unregister a folder twice at exit. Neither `executor.shutdown()` nor `parallel_config(max_nbytes=None)` prevented it. Harmless, but looks like a failure.
+- **Fix:** run the notebook's cross-validation under `joblib.parallel_config(backend="threading")`. Same runtime (about 2 minutes for the whole notebook), no tracebacks.
+- **Lesson:** in notebooks on Windows, prefer the threading backend for small scikit-learn jobs.
+
 ### 2026-12-18: Pylance rejects numpy arrays passed as `Sequence[str]`
 
 - **Area:** evaluation
