@@ -4,6 +4,9 @@ CLAUDE.LOCAL.md
 CLAUDE.local.md
 PROGRESS.md
 
+# Git worktrees for parallel work (agents, experiments) live inside the project
+.worktrees/
+
 # Python
 __pycache__/
 *.py[cod]
