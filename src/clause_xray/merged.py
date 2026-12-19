@@ -8,8 +8,8 @@ Steps (all reproducible from the raw inputs, no network, nothing labelled here):
 
 1. AGB-DE: ``data.load`` + ``splits.attach_splits`` + ``clean.clean_corpus``, exactly as the
    training pipeline does, so the AGB-DE rows here are the rows every model sees.
-2. Collected: :func:`collect.filter.filter_clauses` (all test-leakage rules, fragments,
-   duplicates, per-document cap) and then the same text cleaning AGB-DE gets
+2. Collected: :func:`collect.filter.filter_clauses` (all test-leakage rules, the dev-fold
+   rules, fragments, duplicates, per-document cap) and then the same text cleaning AGB-DE gets
    (:func:`clean_collected`), plus two merge-level rules: a clause whose dedup key equals an
    AGB-DE clause's, and every clause of a document that is the same AGB as another
    collected document (:data:`SAME_AGB_AS`).
@@ -21,6 +21,13 @@ Split rule: AGB-DE rows keep the committed contract split (``test`` stays test, 
 keep their CV ``fold``). Collected rows are always ``train_only``: they have no gold labels,
 and putting them in a validation fold or the test set would change what the existing scores
 measure. They can only ever be added to training.
+
+Dev-fold link: a collected document that is a version of an AGB-DE dev contract (filter rule
+1b in :mod:`collect.filter`) keeps ``split = train_only`` and an empty ``fold``, but its rows
+carry ``linked_contract_id`` and ``linked_fold``. Training code must leave a row out whenever
+its ``linked_fold`` is the validation fold; otherwise the fold that validates on that
+contract would train on reworded copies of it. ``fold`` stays empty on purpose: code that
+picks validation rows by ``fold == k`` must never pick unlabelled collected rows.
 
 The outputs (``data/merged/``) are gitignored: they contain third-party AGB text.
 """
@@ -36,7 +43,6 @@ import pandas as pd
 
 from clause_xray import clean, data, splits
 from clause_xray.collect import filter as cfilter
-from clause_xray.evaluate import near_duplicate_mask
 from clause_xray.log import step
 
 log = logging.getLogger(__name__)
@@ -58,14 +64,18 @@ COLUMNS = [
     "void",
     "split",
     "fold",
+    "linked_contract_id",
+    "linked_fold",
     "n_words",
 ]
 
-# Collected documents that are the same AGB as another collected document. johnreed.fitness
-# and mcfit.com both belong to the RSG Group and publish the same terms; keeping both would
-# count one contract twice. The filter's template rule already drops nearly all of the copy's
-# clauses; this drops the rest, so the document is gone as a whole.
-SAME_AGB_AS = {"johnreed.fitness": "www.mcfit.com"}
+# Collected documents that are the same AGB as another collected document, by site slug
+# (:func:`site_slug`, so "www." does not matter). johnreed.fitness and mcfit.com both belong
+# to the RSG Group and publish the same terms; keeping both would count one contract twice.
+# The filter's template rule already drops nearly all of the copy's clauses; this drops the
+# rest, so the document is gone as a whole. The target must be in the collection: dropping
+# the copy of a document we do not have would lose that AGB altogether.
+SAME_AGB_AS = {"johnreed.fitness": "mcfit.com"}
 
 DROP_SAME_DOC = "same AGB as another collected document"
 DROP_AGBDE_COPY = "exact duplicate of an AGB-DE clause"
@@ -105,6 +115,8 @@ def agbde_rows(agb: pd.DataFrame) -> pd.DataFrame:
             "void": agb["void"].astype("Int64"),
             "split": np.where(agb["is_test"], "test", "dev"),
             "fold": agb["fold"].where(~agb["is_test"]).astype("Int64"),
+            "linked_contract_id": pd.NA,
+            "linked_fold": pd.array([pd.NA] * len(agb), dtype="Int64"),
         }
     )
 
@@ -164,13 +176,29 @@ def merge(
     col = clean_collected(collected_filtered)
     col["text"] = col["text"].fillna("").astype(str)
     reason = col["drop_reason"].astype(object).copy()
+    for c in ("linked_contract", "linked_fold"):  # absent when the filter ran without dev
+        if c not in col:
+            col[c] = pd.NA
+    col["site"] = col["contract"].map(site_slug)
+    # contract_id and row ids are built from the slug, so "a.de" and "www.a.de" would become
+    # one document. The seed list has unique domains; this makes sure it stays that way.
+    slugs = col.groupby("site")["contract"].nunique()
+    if (slugs > 1).any():
+        clash = col[col["site"].isin(slugs.index[slugs > 1])]["contract"].unique()
+        raise ValueError(f"collected documents share a site slug: {', '.join(sorted(clash))}")
 
     def mark(mask: pd.Series, name: str) -> None:
         n = int((mask & reason.isna()).sum())
         reason[mask & reason.isna()] = name
         log.info("Merge: dropped %d collected rows (%s)", n, name)
 
-    mark(col["contract"].isin(SAME_AGB_AS), DROP_SAME_DOC)
+    present = set(col["site"])
+    for copy, target in SAME_AGB_AS.items():
+        if copy in present and target not in present:
+            raise ValueError(
+                f"{copy} is listed as the same AGB as {target}, but {target} is not collected"
+            )
+    mark(col["site"].isin(SAME_AGB_AS), DROP_SAME_DOC)
     agb_keys = set(agb["text"].map(clean.dedup_key)) - {""}
     mark(col["text"].map(clean.dedup_key).isin(agb_keys), DROP_AGBDE_COPY)
     empty = col["text"].map(clean.artifact_reason).notna() | col["text"].str.strip().eq("")
@@ -178,12 +206,13 @@ def merge(
     col["drop_reason"] = reason
 
     col["id"] = [collected_id(s, t) for s, t in zip(col["contract"], col["text"])]
+    linked = pd.to_numeric(col["linked_contract"], errors="coerce").astype("Int64")
     collected = pd.DataFrame(
         {
             "id": col["id"],
             "source": "collected",
-            "contract_id": "col-" + col["contract"].map(site_slug),
-            "site": col["contract"].map(site_slug),
+            "contract_id": "col-" + col["site"],
+            "site": col["site"],
             "sector": col["sector"],
             "title": col["title"],
             "text": col["text"],
@@ -193,6 +222,8 @@ def merge(
             "void": pd.array([pd.NA] * len(col), dtype="Int64"),
             "split": "train_only",
             "fold": pd.array([pd.NA] * len(col), dtype="Int64"),
+            "linked_contract_id": ("agbde-" + linked.astype("string")).astype(object),
+            "linked_fold": pd.to_numeric(col["linked_fold"], errors="coerce").astype("Int64"),
             "drop_reason": col["drop_reason"],
         }
     )
@@ -202,6 +233,9 @@ def merge(
 
     merged = pd.concat([agbde_rows(agb), kept], ignore_index=True)
     merged["title"] = merged["title"].astype(object).where(merged["title"].notna(), pd.NA)
+    merged["linked_contract_id"] = (
+        merged["linked_contract_id"].astype(object).where(merged["linked_contract_id"].notna(), pd.NA)
+    )
     merged["n_words"] = merged["text"].map(cfilter.n_words)
     return merged[COLUMNS], dropped
 
@@ -210,12 +244,24 @@ def sanity_checks(
     merged: pd.DataFrame,
     test_texts: list[str],
     expected_agbde: pd.DataFrame | None = None,
+    split_spec: dict | None = None,
 ) -> pd.DataFrame:
     """Check the invariants the labelling and training steps rely on; raise if one fails.
 
     Returns a small table (check, result, passed) for the log and the datasheet.
-    ``expected_agbde``: the cleaned AGB-DE frame; AGB-DE row count and split/fold counts in
-    ``merged`` must equal it (the merge must not add, drop or move a single AGB-DE row).
+
+    - ``expected_agbde``: the cleaned AGB-DE frame; the merged AGB-DE rows must have exactly
+      its ids (the merge must not add or drop a single AGB-DE row).
+    - ``split_spec``: the committed split (:func:`splits.load_splits`). Compared directly,
+      not via :func:`agbde_rows` (which would compare the merge's output with itself): the
+      contracts with ``split == "test"`` must be exactly ``test_contracts``, and every dev
+      contract's ``fold`` must be its ``cv_fold``.
+    - Collected rows vs AGB-DE dev clauses (taken from ``merged`` itself): no collected row
+      may be >= :data:`collect.filter.DEV_CLOSE_SIMILARITY` similar to a dev clause of a fold
+      other than its ``linked_fold`` (for unlinked rows: of any fold), and ``linked_fold``
+      must be the fold of ``linked_contract_id``. Scored with the filter's own
+      :func:`collect.filter.similarity_by_group`, so a clause the filter kept gets the same
+      score here.
     """
     rows = []
 
@@ -227,12 +273,11 @@ def sanity_checks(
     n_empty = int(merged["text"].fillna("").str.strip().eq("").sum())
     check("No empty texts", n_empty == 0, f"{n_empty} empty texts")
 
-    col = merged[merged["source"] == "collected"]
+    col = merged[merged["source"] == "collected"].reset_index(drop=True)
+    agb = merged[merged["source"] == "agb-de"]
     if len(col) and len(test_texts):
-        close = near_duplicate_mask(
-            col["text"].tolist(), list(test_texts), cfilter.TEST_CLOSE_SIMILARITY
-        )
-        n_close = int(close.sum())
+        sim = cfilter.similarity_by_group(col["text"], list(test_texts))["all"]
+        n_close = int((sim >= cfilter.TEST_CLOSE_SIMILARITY).sum())
     else:
         n_close = 0
     check(
@@ -240,24 +285,62 @@ def sanity_checks(
         n_close == 0,
         f"{n_close} rows with similarity >= {cfilter.TEST_CLOSE_SIMILARITY}",
     )
+
+    dev = agb[agb["split"] == "dev"].reset_index(drop=True)
+    n_dev_close = 0
+    n_bad_link = 0
+    if len(col) and len(dev):
+        by_contract = cfilter.similarity_by_group(col["text"], dev["text"], dev["contract_id"])
+        fold_of = dev.groupby("contract_id")["fold"].first().astype(int)
+        fold_sim = cfilter.fold_similarity(by_contract, fold_of)
+        n_dev_close = int(cfilter.close_outside_fold(fold_sim, col["linked_fold"]).sum())
+        link = col[col["linked_contract_id"].notna() | col["linked_fold"].notna()]
+        expected_fold = link["linked_contract_id"].map(fold_of)
+        n_bad_link = int((expected_fold.astype("Int64") != link["linked_fold"]).fillna(True).sum())
+    check(
+        "No collected row close to an AGB-DE dev clause outside its linked fold",
+        n_dev_close == 0,
+        f"{n_dev_close} rows with similarity >= {cfilter.DEV_CLOSE_SIMILARITY}",
+    )
+    check(
+        "Linked folds match the linked dev contracts",
+        n_bad_link == 0,
+        f"{n_bad_link} rows with a wrong or half-filled link",
+    )
     bad_split = int((col["split"] != "train_only").sum() + col["fold"].notna().sum())
     check("Collected rows are train-only", bad_split == 0, f"{bad_split} rows elsewhere")
     has_label = int(col["topic"].notna().sum() + col["void"].notna().sum())
     check("Collected rows have no labels", has_label == 0, f"{has_label} labelled values")
+    n_agb_link = int(agb["linked_contract_id"].notna().sum() + agb["linked_fold"].notna().sum())
+    check("AGB-DE rows have no dev link", n_agb_link == 0, f"{n_agb_link} linked values")
 
     if expected_agbde is not None:
-        agb = merged[merged["source"] == "agb-de"]
-        exp = agbde_rows(expected_agbde)
-        same_n = len(agb) == len(exp)
-        got_split = agb.groupby(["split", agb["fold"].fillna(-1)]).size()
-        exp_split = exp.groupby(["split", exp["fold"].fillna(-1)]).size()
-        same_split = got_split.sort_index().equals(exp_split.sort_index())
-        same_ids = set(agb["id"]) == set(exp["id"])
+        exp_ids = set("agbde-" + expected_agbde["id"].astype(int).astype(str))
+        same_ids = set(agb["id"]) == exp_ids and len(agb) == len(expected_agbde)
         check(
-            "AGB-DE rows and splits unchanged",
-            same_n and same_split and same_ids,
-            f"{len(agb)} rows (expected {len(exp)}), split counts "
-            f"{'equal' if same_split else 'DIFFER'}, ids {'equal' if same_ids else 'DIFFER'}",
+            "AGB-DE rows unchanged",
+            same_ids,
+            f"{len(agb)} rows (expected {len(expected_agbde)}), "
+            f"ids {'equal' if same_ids else 'DIFFER'}",
+        )
+    if split_spec is not None:
+        cid = agb["contract_id"].str.removeprefix("agbde-").astype(int)
+        got_test = set(cid[agb["split"] == "test"])
+        want_test = {int(c) for c in split_spec["test_contracts"]}
+        want_fold = {int(c): int(f) for c, f in split_spec["cv_fold"].items()}
+        dev_rows = agb["split"] == "dev"
+        got_fold = agb.loc[dev_rows, "fold"]
+        exp_fold = cid[dev_rows].map(want_fold)
+        n_wrong_fold = int((got_fold.astype("Int64") != exp_fold.astype("Int64")).fillna(True).sum())
+        n_other = int((~agb["split"].isin(["test", "dev"])).sum())
+        n_test_fold = int(agb.loc[agb["split"] == "test", "fold"].notna().sum())
+        ok = got_test == want_test and n_wrong_fold == 0 and n_other == 0 and n_test_fold == 0
+        check(
+            "AGB-DE split equals splits.json",
+            ok,
+            f"test contracts {'equal' if got_test == want_test else 'DIFFER'} "
+            f"({len(got_test)} vs {len(want_test)}), {n_wrong_fold} dev rows with a wrong fold, "
+            f"{n_test_fold} test rows with a fold, {n_other} rows in another split",
         )
 
     table = pd.DataFrame(rows).set_index("Check")
@@ -324,6 +407,45 @@ def drop_table(dropped: pd.DataFrame, n_collected: int) -> pd.DataFrame:
     return t
 
 
+def dev_link_table(merged: pd.DataFrame, dropped: pd.DataFrame) -> pd.DataFrame:
+    """Per collected site touched by the dev-fold rules: linked contract and fold, rows kept,
+    rows dropped by the dev rules (whole document or close to another fold)."""
+    kept = merged[merged["source"] == "collected"]
+    dev_reasons = [cfilter.DROP_DEV_AMBIGUOUS, cfilter.DROP_DEV_CLOSE]
+    dev_drop = dropped[dropped["drop_reason"].isin(dev_reasons)]
+    sites = sorted(set(kept.loc[kept["linked_fold"].notna(), "site"]) | set(dev_drop["site"]))
+    rows = []
+    for site in sites:
+        k = kept[kept["site"] == site]
+        d = dev_drop[dev_drop["site"] == site]
+        link = pd.concat([k, dropped[dropped["site"] == site]])["linked_contract_id"].dropna()
+        lf = pd.concat([k, dropped[dropped["site"] == site]])["linked_fold"].dropna()
+        rows.append(
+            {
+                "Site": site,
+                "Linked AGB-DE contract": link.iloc[0] if len(link) else "",
+                "Linked fold": str(int(lf.iloc[0])) if len(lf) else "",
+                "Clauses kept": len(k),
+                "Dropped: versions in different folds": int(
+                    (d["drop_reason"] == dev_reasons[0]).sum()
+                ),
+                "Dropped: close to another fold's dev clause": int(
+                    (d["drop_reason"] == dev_reasons[1]).sum()
+                ),
+            }
+        )
+    cols = [
+        "Site",
+        "Linked AGB-DE contract",
+        "Linked fold",
+        "Clauses kept",
+        "Dropped: versions in different folds",
+        "Dropped: close to another fold's dev clause",
+    ]
+    t = pd.DataFrame(rows, columns=cols).set_index("Site")
+    return t.sort_values(["Linked fold", "Clauses kept"], ascending=[False, False])
+
+
 # ---------------------------------------------------------------------------
 # Datasheet
 # ---------------------------------------------------------------------------
@@ -374,7 +496,9 @@ hand; re-run the command. This folder is gitignored: it holds third-party AGB te
 | `topics` | AGB-DE only: all gold topics, comma-separated. |
 | `void` | AGB-DE only: 1 if the clause was annotated as legally void, else 0. Empty for collected rows: there is no gold void label for them. |
 | `split` | `test` / `dev` (AGB-DE, the committed contract split) or `train_only` (collected). |
-| `fold` | AGB-DE dev rows: CV fold 0-4. Empty otherwise. |
+| `fold` | AGB-DE dev rows: CV fold 0-4. Empty otherwise (also for collected rows linked to a fold, see below). |
+| `linked_contract_id` | Collected rows of a document that is a version of an AGB-DE dev contract: that contract (`agbde-<contract>`). Empty otherwise. |
+| `linked_fold` | The CV fold of `linked_contract_id`. Leave the row out of training whenever this fold is the validation fold. |
 | `n_words` | Whitespace word count of `text`. |
 
 ## Split rule
@@ -384,6 +508,20 @@ CV fold. Collected rows are always `train_only`: never test, never a validation 
 no gold labels, and adding them to an evaluation set would change what the existing scores
 measure.
 
+**Versions of AGB-DE dev contracts.** Some collected AGB are newer versions of a contract in
+AGB-DE's dev set (same shop or same shop group). Training on them while validating on that
+contract would score the model on text it has seen reworded. Rule (filter rule 1b, the
+dev analogue of the test-contract rule): a collected document is a version of dev contract C
+when at least {min_copies} and at least {doc_share:.0%} of its clauses are near-copies
+(similarity >= 0.9) of C's clauses, counting only near-copies that match at most
+{max_contracts} dev contracts (statutory and template text match many and prove nothing).
+Such a document keeps its rows, with `linked_contract_id` = C and `linked_fold` = C's fold:
+**training code must drop these rows whenever `linked_fold` is the validation fold.** If a
+document is a version of dev contracts in different folds, it is dropped whole (no single
+fold could be excluded). Any remaining collected row that is >= {close:.1f} similar to a dev
+clause of another fold (for unlinked rows: of any fold) is dropped; the sanity checks verify
+this on the built file.
+
 ## Cleaning and filtering of collected clauses
 
 1. Splitter (`collect/extract.py`): section headings, paragraphs, lists joined to their
@@ -391,7 +529,9 @@ measure.
    as one clause, missing spaces after section numbers inserted, title numbering repaired.
 2. Filter (`collect/filter.py`), first matching reason wins: near-copies of AGB-DE test
    clauses (>= 0.9); whole documents that are versions of AGB-DE test contracts; clauses
-   >= 0.8 similar to any test clause; fragments, contact lines, form lines, headings; exact
+   >= 0.8 similar to any test clause; whole documents that are versions of dev contracts in
+   different folds; clauses >= 0.8 similar to a dev clause outside their linked fold;
+   fragments, contact lines, form lines, headings; exact
    duplicates; near-copies of AGB-DE dev clauses; template copies between collected
    documents; at most 160 clauses per document.
 3. Merge (`merged.py`): AGB-DE's text cleaning (`clean_text`, `mask_entities`); drop exact
@@ -421,6 +561,10 @@ def write_datasheet(
     """Write ``datasheet.md`` next to the data: columns, counts, sources, cleaning steps."""
     col = merged[merged["source"] == "collected"]
     text = _DATASHEET.format(
+        min_copies=cfilter.TEST_DOC_MIN_COPIES,
+        doc_share=cfilter.TEST_DOC_SHARE,
+        max_contracts=cfilter.DEV_SPECIFIC_MAX_CONTRACTS,
+        close=cfilter.DEV_CLOSE_SIMILARITY,
         n_sites=col["site"].nunique(),
         n_before=len(col) + len(dropped),
         n_kept=len(col),
@@ -444,19 +588,25 @@ def build(
     with step("Load AGB-DE (cleaned, with split)"):
         agb = load_agbde()
         test_texts = agb.loc[agb["is_test"], "text"].tolist()
+        dev = agb.loc[~agb["is_test"], ["text", "contract", "fold"]]
     with step("Load and filter collected clauses"):
         path = collected_dir / "clauses.csv"
         if not path.exists():
             raise FileNotFoundError(f"{path} not found: run 'clause-xray collect' first")
         raw = pd.read_csv(path)
-        filtered = cfilter.filter_clauses(raw, test_texts=test_texts)
+        filtered = cfilter.filter_clauses(raw, test_texts=test_texts, dev=dev)
     with step("Merge"):
         merged, dropped = merge(agb, filtered)
     with step("Sanity checks"):
-        checks = sanity_checks(merged, test_texts, expected_agbde=agb)
+        checks = sanity_checks(
+            merged, test_texts, expected_agbde=agb, split_spec=splits.load_splits()
+        )
 
     tables = {
         "Rows per source and split": split_table(merged),
+        "Collected documents linked to an AGB-DE dev fold or dropped for one": dev_link_table(
+            merged, dropped
+        ),
         "Collected clauses per sector": sector_table(merged, dropped),
         "Clause length per source": length_table(merged),
         "Dropped collected clauses per reason": drop_table(dropped, len(raw)),

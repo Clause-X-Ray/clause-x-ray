@@ -149,14 +149,15 @@ def cmd_collect_filter(args: argparse.Namespace) -> int:
     from clause_xray.collect.pipeline import DEFAULT_OUT
 
     folder = args.dir or DEFAULT_OUT
-    with step("Load collected clauses and AGB-DE test texts"):
+    with step("Load collected clauses and AGB-DE test and dev texts"):
         clauses = pd.read_csv(folder / "clauses.csv")
         agb = clean.clean_corpus(
             splits.attach_splits(data.load(data.download()), splits.load_splits())
         )
         test_texts = agb.loc[agb["is_test"], "text"].tolist()
+        dev = agb.loc[~agb["is_test"], ["text", "contract", "fold"]]
     with step("Filter collected clauses"):
-        out = cfilter.filter_clauses(clauses, test_texts=test_texts)
+        out = cfilter.filter_clauses(clauses, test_texts=test_texts, dev=dev)
     path = folder / "clauses_filtered.csv"
     out.to_csv(path, index=False)
     kept = out[out["drop_reason"].isna()]
