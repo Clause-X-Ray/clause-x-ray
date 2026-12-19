@@ -149,6 +149,8 @@ _DE_STOP = {
     "sind",
     "haben",
 }
+# English stop words that are not also German words: "in", "an" and "will" are German too,
+# and "a" is a list marker ("a) ..."); counting them made short German clauses look English.
 _EN_STOP = {
     "the",
     "and",
@@ -160,10 +162,6 @@ _EN_STOP = {
     "with",
     "for",
     "on",
-    "in",
-    "a",
-    "an",
-    "will",
     "be",
     "you",
     "we",
@@ -328,13 +326,20 @@ _INLINE_TAG = re.compile(
     r"</?(?:u|b|i|em|strong|span|sup|sub|small)\b[^>]*>", re.IGNORECASE
 )
 # Page furniture that survives extraction: skip links, print buttons, language banners.
-# Only short clauses are checked, so a real clause mentioning "drucken" is never dropped.
+# Only short rows are checked, and only at the *start* of the row (like filter._FORM_NAV):
+# "drucken" inside "Sie können den Vertragstext ausdrucken" or "Cookies" in a consent clause
+# is contract text, while a row that *begins* with "Drucken" or "Cookie-Einstellungen" is a
+# button. "... springen" (skip links) is the one pattern anchored at the end.
 _UI_NOISE = re.compile(
-    r"zum (?:haupt)?inhalt|inhalt überspringen|zum (?:footer|seitenende)|springen$"
-    r"|drucken|als pdf|adobe reader|herunterladen|browser|cookie|^nach oben$",
+    r"^\W*(?:(?:direkt )?zum (?:haupt)?inhalt|inhalt überspringen|zum (?:footer|seitenende)"
+    r"|drucken|als pdf|pdf herunterladen|herunterladen|adobe reader|browser|cookie"
+    r"|nach oben\W*$)"
+    r"|\bspringen\W*$",
     re.IGNORECASE,
 )
 UI_NOISE_MAX_CHARS = 150
+# The language test needs enough words: with 3-7 words one English-looking word decides it.
+NOISE_LANGUAGE_MIN_WORDS = 8
 
 
 def _strip_md(line: str) -> str:
@@ -344,9 +349,14 @@ def _strip_md(line: str) -> str:
 
 
 def is_noise(text: str) -> bool:
-    """True for page furniture and English UI text that is not part of the AGB."""
+    """True for page furniture and English UI text that is not part of the AGB.
+
+    Must not drop real clauses: tests check it drops none of AGB-DE's clauses.
+    """
     if len(text) <= UI_NOISE_MAX_CHARS and _UI_NOISE.search(text):
         return True
+    if len(_WORD.findall(text)) < NOISE_LANGUAGE_MIN_WORDS:
+        return False
     de, en = language_scores(text)
     return en > 0.1 and en > de
 
@@ -396,10 +406,13 @@ _LEADING_FURNITURE = re.compile(
 # ("Bestellt am (*)", "Name des/der Verbraucher(s)", "Datum", the seller's address) would
 # each become a fragment "clause". AGB-DE keeps the form as one row (topic withdrawal), so
 # the block becomes one clause here too.
+# The intro line is anchored on "... widerrufen wollen/möchten": the statutory paragraph
+# "Folgen des Widerrufs" begins "Wenn Sie diesen Vertrag widerrufen, haben wir ..." and is a
+# normal clause, not a form (it used to start a form block that swallowed the next headings).
 _FORM_START = re.compile(
     r"^(?:[\d.]+\s*)?(?:muster[-\s]?widerrufsformular|widerrufsformular(?:[-\s]?muster)?"
     r"|muster für das widerrufsformular)\b\W*$"
-    r"|^\(?wenn (?:sie|du|der verbraucher) (?:den|diesen) vertrag widerrufen"
+    r"|^\(?wenn (?:sie|du|der verbraucher) (?:den|diesen) vertrag widerrufen (?:wollen|möchten)"
     r"|^hiermit widerrufe",
     re.IGNORECASE,
 )
@@ -424,7 +437,8 @@ _PARA_NUMBER = re.compile(r"^\((\d{1,2})\)\s|^(\d{1,2})[.)]\s")
 # A heading "N. Title" (not "N.k Title": the lookahead keeps sub-sections out) and a
 # sub-numbered paragraph "M.k ..." below it.
 _HEADING_NUMBER = re.compile(r"^(\d{1,2})[.)]\s*(?!\d)\S")
-_SUB_NUMBER = re.compile(r"^(\d{1,2})\.\d{1,2}\b")
+# Not a date: "15.03.2024 ..." or "1.1.2027" has a third number group and is no section.
+_SUB_NUMBER = re.compile(r"^(\d{1,2})\.\d{1,2}\b(?!\.\d)")
 
 
 def _clean_line(line: str) -> str:
@@ -447,8 +461,8 @@ def _clean_line(line: str) -> str:
 
 
 def _form_line_text(line: str) -> str:
-    """A form line without markdown, table pipes and list markers."""
-    return _LIST_ITEM.sub("", _strip_md(line.replace("|", " ")).lstrip("\\-•* ")).strip()
+    """A form line without markdown (also heading ``#``s), table pipes and list markers."""
+    return _LIST_ITEM.sub("", _strip_md(line.replace("|", " ")).lstrip("\\-•*# ")).strip()
 
 
 def _fix_titles(sections: list[dict]) -> None:
@@ -532,7 +546,14 @@ def split_clauses(text: str) -> list[dict[str, str]]:
                 is_form = n_words <= _FORM_SHORT_WORDS or (
                     bool(_FORM_LINE.search(body)) and n_words <= FORM_LINE_MAX_WORDS
                 )
-                if not is_form or (heading_text(nxt) and not _FORM_LINE.search(body)):
+                # A section heading always ends the form, even one that mentions "Widerruf"
+                # ("## 7. Ausschluss des Widerrufsrechts"): the form never contains one, and
+                # swallowing it gives every later clause the wrong title. Section heading =
+                # markdown "#" line or numbered heading. A line that is merely bold is not:
+                # some shops print every line of the form in bold ("**– An:**",
+                # "**– Datum**"; blinkist.com, sofatutor.com, mediamarkt.de), and those
+                # lines must stay in the form; they pass the form-line test above or not.
+                if not is_form or _MD_HEADING.match(nxt) or heading_text(_strip_md(nxt)):
                     break
                 parts.append(body)
                 i += 1

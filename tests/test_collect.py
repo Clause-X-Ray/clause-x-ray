@@ -4,6 +4,7 @@ No network: every test works on strings or small in-memory frames.
 """
 
 import pandas as pd
+import pytest
 
 from clause_xray.collect import dedup, extract, find, policy
 from clause_xray.collect.pipeline import load_sources
@@ -481,3 +482,105 @@ def test_numbering_restart_blanks_a_stale_title():
     )
     titles = [c["title"] for c in extract.split_clauses(text)]
     assert titles == ["§ 1 Geltung", "§ 1 Geltung", ""]
+
+
+# Statutory model text (Anlage 1 zu Art. 246a § 1 Abs. 2 EGBGB, "Folgen des Widerrufs").
+FOLGEN = (
+    "Wenn Sie diesen Vertrag widerrufen, haben wir Ihnen alle Zahlungen, die wir von Ihnen "
+    "erhalten haben, einschließlich der Lieferkosten (mit Ausnahme der zusätzlichen Kosten, die "
+    "sich daraus ergeben, dass Sie eine andere Art der Lieferung als die von uns angebotene, "
+    "günstigste Standardlieferung gewählt haben), unverzüglich und spätestens binnen vierzehn "
+    "Tagen ab dem Tag zurückzuzahlen, an dem die Mitteilung über Ihren Widerruf dieses Vertrags "
+    "bei uns eingegangen ist."
+)
+RUECKSENDUNG = (
+    "Sie haben die Waren unverzüglich und in jedem Fall spätestens binnen vierzehn Tagen ab dem "
+    "Tag, an dem Sie uns über den Widerruf dieses Vertrags unterrichten, an uns zurückzusenden "
+    "oder zu übergeben."
+)
+
+
+def test_folgen_des_widerrufs_is_not_a_withdrawal_form():
+    # "Wenn Sie diesen Vertrag widerrufen, haben wir ..." used to start a form block; the
+    # next statutory paragraph and the headings that mention "Widerruf" were swallowed into
+    # it, so later clauses got wrong rows and titles.
+    text = (
+        "## 7. Widerrufsrecht\n\n**Folgen des Widerrufs**\n\n" + FOLGEN + "\n\n" + RUECKSENDUNG
+        + "\n\n## 8. Ausschluss des Widerrufsrechts\n\n"
+        "Das Widerrufsrecht besteht nicht bei Waren, die nach Kundenspezifikation angefertigt werden.\n\n"
+        "## 9. Gewährleistung\n\nEs gilt das gesetzliche Mängelhaftungsrecht.\n"
+    )
+    clauses = extract.split_clauses(text)
+    assert [c["title"] for c in clauses] == [
+        "Folgen des Widerrufs",
+        "Folgen des Widerrufs",
+        "8. Ausschluss des Widerrufsrechts",
+        "9. Gewährleistung",
+    ]
+    assert clauses[0]["text"] == FOLGEN and clauses[1]["text"] == RUECKSENDUNG
+
+
+def test_withdrawal_form_never_swallows_a_heading():
+    # A form without the "Unzutreffendes streichen" end line, followed by a heading that
+    # mentions "Widerruf": the heading ends the form and titles the next clause.
+    form = FORM.replace("(*) Unzutreffendes streichen.\n\n", "")
+    text = (
+        "## Widerruf\n\n# " + form
+        + "## 10. Widerrufsfolgen bei Dienstleistungen\n\n"
+        "Bereits erbrachte Dienstleistungen sind anteilig zu bezahlen.\n"
+    )
+    clauses = extract.split_clauses(text)
+    assert len(clauses) == 2
+    assert clauses[0]["text"].startswith("Muster-Widerrufsformular (Wenn Sie")  # no "#"
+    assert "Widerrufsfolgen" not in clauses[0]["text"]
+    assert clauses[1]["title"] == "10. Widerrufsfolgen bei Dienstleistungen"
+
+
+def test_withdrawal_form_in_bold_lines_stays_one_clause():
+    # Every line of the form in bold: bold alone does not make a line a heading here.
+    bold = "\n".join(f"**{line}**" if line.strip() else line for line in FORM.splitlines())
+    text = "## Widerruf\n\n" + bold + "\n## 6. Haftung\n\nWir haften nach den gesetzlichen Vorschriften.\n"
+    clauses = extract.split_clauses(text)
+    assert len(clauses) == 2
+    assert clauses[0]["text"].startswith("Muster-Widerrufsformular (Wenn Sie")
+    assert clauses[0]["text"].endswith("Unzutreffendes streichen.")
+    assert clauses[1]["title"] == "6. Haftung"
+
+
+def test_is_noise_keeps_short_german_clauses():
+    for t in [
+        "Verträge in unserem Onlineshop werden ausschließlich in deutscher Sprache geschlossen.",
+        "A. Widerrufsbelehrung (Dienstleistungen)",
+        "Sie können den Vertragstext vor dem Absenden der Bestellung ausdrucken.",
+        "Indem Sie unsere Seite besuchen, stimmen Sie der Nutzung von Cookies zu.",
+        "Das Dokument können Sie drucken oder als PDF herunterladen.",
+    ]:
+        assert not extract.is_noise(t), t
+    for t in [
+        "Drucken",
+        "Zum Inhalt springen",
+        "Direkt zum Hauptinhalt",
+        "Cookie-Einstellungen",
+        "nach oben",
+        "Please note that this page is available in German only and will not be translated.",
+    ]:
+        assert extract.is_noise(t), t
+
+
+def test_is_noise_drops_no_agbde_clause():
+    # AGB-DE is real AGB text: the noise filter must not drop a single clause of it.
+    from clause_xray import data
+
+    if not data.DEFAULT_CSV.exists():
+        pytest.skip("AGB-DE not downloaded (run: uv run clause-xray download)")
+    texts = data.load()["text"].astype(str)
+    dropped = texts[texts.map(extract.is_noise)]
+    assert len(dropped) == 0, dropped.str[:80].tolist()
+
+
+def test_date_is_not_a_sub_section_number():
+    text = (
+        "## 3. Preise\n\n15.03.2024 Die Preise wurden zuletzt an diesem Tag angepasst.\n\n"
+        "3.1 Alle Preise enthalten die gesetzliche Mehrwertsteuer.\n"
+    )
+    assert extract.split_clauses(text)[0]["title"] == "3. Preise"
