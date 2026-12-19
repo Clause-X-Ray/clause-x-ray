@@ -4,10 +4,13 @@ Copies every file git would commit (tracked + untracked-but-not-ignored), so pri
 data downloads, models and the venv never go to Drive. The destination folder is a mirror:
 files there that are no longer in the repo are removed.
 
-Usage (from the repo root):
-    uv run python scripts/sync_to_drive.py                # default: G:/My Drive/clause-x-ray/code
-    uv run python scripts/sync_to_drive.py --dest "X:/My Drive/clause-x-ray/code"
-    set CLAUSE_XRAY_DRIVE_DIR=...                          # or via environment variable
+There is no default destination on purpose: Drive for desktop can mount several Google
+accounts (work and personal), and syncing into the wrong one would put project files into
+someone else's Drive. Set the project folder of the right account once:
+
+    setx CLAUSE_XRAY_DRIVE_ROOT "H:/My Drive/clause-x-ray"    # Windows, new terminals
+    uv run python scripts/sync_to_drive.py                     # -> <root>/code
+    uv run python scripts/sync_to_drive.py --dest "H:/My Drive/clause-x-ray/code"  # one-off
 
 In Colab the same folder is at /content/drive/MyDrive/clause-x-ray/code.
 """
@@ -22,9 +25,8 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_DEST = Path(
-    os.environ.get("CLAUSE_XRAY_DRIVE_DIR", "G:/My Drive/clause-x-ray/code")
-)
+_ROOT = os.environ.get("CLAUSE_XRAY_DRIVE_ROOT")
+DEFAULT_DEST = Path(_ROOT) / "code" if _ROOT else None
 # Marker file so we never mirror into (and delete from) a folder we did not create.
 MARKER = ".clause-xray-sync"
 
@@ -90,6 +92,8 @@ def main() -> None:
     ap.add_argument("--dest", type=Path, default=DEFAULT_DEST)
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
+    if a.dest is None:
+        sys.exit("No destination: set CLAUSE_XRAY_DRIVE_ROOT or pass --dest (see the module docstring).")
     sync(a.dest, a.dry_run)
 
 

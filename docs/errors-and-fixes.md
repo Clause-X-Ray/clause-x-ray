@@ -20,6 +20,22 @@ Newest entries on top. Copy the template below for each new entry.
 
 <!-- Entries go below this line -->
 
+### 2026-12-19: Drive sync defaulted to whichever account is mounted at G:
+
+- **Area:** setup
+- **Symptom:** `scripts/sync_to_drive.py` and `finetune.default_runs_dir` defaulted to `G:/My Drive/clause-x-ray`. On the laptop, G: is a different Google account than the one Colab should use; a plain sync would have written the project there.
+- **Cause:** Drive for desktop can mount several accounts, each at its own drive letter; a hard-coded letter says nothing about which account it is.
+- **Fix:** no default. Both read `CLAUSE_XRAY_DRIVE_ROOT` (the project folder in the intended account's Drive); the sync exits with a message if it is not set.
+- **Lesson:** never hard-code a path into a synced cloud folder; make the user name it once.
+
+### 2026-12-19: Fine-tuning failed on a checkpoint that already has a classification head
+
+- **Area:** training
+- **Symptom:** smoke test of `finetune.train_seed` with `hf-internal-testing/tiny-random-bert`: `RuntimeError: You set ignore_mismatched_sizes to False ... classifier.weight MISMATCH ckpt: torch.Size([2, 32]) vs model: torch.Size([22, 32])`.
+- **Cause:** that checkpoint ships a 2-label head; transformers refuses to load it into a 22-label model. Plain pretrained encoders (gbert, gelectra) have no head and never hit this, but the notebook is meant to take any checkpoint.
+- **Fix:** `ignore_mismatched_sizes=True` in `from_pretrained`: a wrong-sized head is replaced by a fresh one.
+- **Lesson:** smoke-test model-agnostic code with an odd checkpoint, not only the intended one.
+
 ### 2026-12-19: Cleaning raised CV scores but not the held-out score
 
 - **Area:** evaluation
