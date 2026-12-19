@@ -156,6 +156,21 @@ def test_fix_subtopics():
     assert math.isnan(clean.fix_subtopics(float("nan")))
 
 
+def test_clean_corpus_fixes_subtopics_without_mutating_input():
+    raw = pd.DataFrame(
+        {
+            "id": [1, 2, 3],
+            "subtopics": ["payment:mtehods", "withrdrawal:effects", float("nan")],
+        }
+    )
+    before = raw.copy()
+    out = clean.clean_corpus(raw)
+    assert out["subtopics"].iloc[0] == "payment:methods"
+    assert out["subtopics"].iloc[1] == "withdrawal:effects"
+    assert math.isnan(out["subtopics"].iloc[2])
+    pd.testing.assert_frame_equal(raw, before)  # input left untouched
+
+
 @pytest.fixture
 def dup_df() -> pd.DataFrame:
     return pd.DataFrame(

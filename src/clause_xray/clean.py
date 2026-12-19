@@ -1,9 +1,9 @@
 """Text cleaning helpers for AGB-DE clauses.
 
 Where this fits: ``notebooks/01_data_exploration.ipynb`` inspects the raw corpus and shows
-the before/after effect of each function here. Nothing in the training pipeline calls this
-module yet; adopting a step means calling it explicitly (e.g. on ``df["text"]`` after
-``data.load()``), so every change to model inputs stays a visible, deliberate decision.
+the before/after effect of each function here. The pipeline applies only the steps that
+were adopted, through :func:`clean_corpus` (called after ``data.load()``), so every change
+to the data stays a visible, deliberate decision.
 
 All text functions are pure: ``str`` in, ``str`` out, no pandas and no global state, so the
 same code can run on the training CSV and later on user-uploaded AGB at inference time.
@@ -17,11 +17,14 @@ opt-in steps.
 
 from __future__ import annotations
 
+import logging
 import re
 import unicodedata
 from typing import overload
 
 import pandas as pd
+
+log = logging.getLogger(__name__)
 
 # Missing values as pandas gives them (NaN for a missing title) or as Python code may pass
 # them. The column-level entry points return these unchanged.
@@ -298,7 +301,9 @@ def artifact_reason(text: str | None | float) -> str | None:
     return None
 
 
-# Typos in the ``subtopics`` column (not used by the pipeline yet, but would split classes).
+# Typos in the ``subtopics`` column (not used by the model yet, but would split classes).
+# Checked against the full vocabulary on 2026-12-19: these two are the only misspellings
+# (13 + 1 rows); the remaining rare subtopics are real, correctly spelt labels.
 SUBTOPIC_TYPOS = {
     "payment:mtehods": "payment:methods",
     "withrdrawal:effects": "withdrawal:effects",
@@ -411,3 +416,37 @@ def merge_within_contract_duplicates(df: pd.DataFrame, key: str) -> pd.DataFrame
 
     result = pd.concat([out, unkeyed])
     return result.loc[df.index[df.index.isin(result.index)]]
+
+
+# ---------------------------------------------------------------------------
+# Pipeline entry point
+# ---------------------------------------------------------------------------
+
+
+def clean_corpus(df: pd.DataFrame) -> pd.DataFrame:
+    """Apply the adopted cleaning steps to the corpus from ``data.load``.
+
+    This is the one place where the pipeline cleans the data. ``data.load`` keeps returning
+    the raw corpus, so the exploration notebook can still show the defects; the pipeline
+    calls ``clean_corpus(data.load(...))``. Each step is added here only after it was
+    decided on, and logs how many rows it changed, so every change to the data shows up
+    in the run log.
+
+    Steps (in order):
+    1. Fix subtopic typos (:data:`SUBTOPIC_TYPOS`).
+
+    Returns a new frame; ``df`` is not modified.
+    """
+    out = df.copy()
+
+    # 1. Subtopic typos. The model does not read subtopics yet, but a misspelt subtopic
+    # would become a class of its own if they are ever used (e.g. as finer labels or in
+    # the UI), so they are fixed at the source.
+    fixed = out["subtopics"].map(fix_subtopics)
+    changed = fixed.ne(out["subtopics"]) & out["subtopics"].notna()
+    out["subtopics"] = fixed
+    log.info("Clean: fixed subtopic typos in %d rows", int(changed.sum()))
+    if changed.any():
+        log.debug("Clean: subtopic typo row ids: %s", out.loc[changed, "id"].tolist())
+
+    return out

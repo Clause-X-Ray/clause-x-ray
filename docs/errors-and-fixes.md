@@ -20,6 +20,14 @@ Newest entries on top. Copy the template below for each new entry.
 
 <!-- Entries go below this line -->
 
+### 2026-12-19: Typos in the subtopics column
+
+- **Area:** data
+- **Symptom:** the subtopic vocabulary contains `payment:mtehods` (13 rows) and `withrdrawal:effects` (1 row) next to the correct `payment:methods` and `withdrawal:effects`.
+- **Cause:** annotation typos in the upstream AGB-DE CSV.
+- **Fix:** `clean.SUBTOPIC_TYPOS` / `fix_subtopics`, applied in the pipeline through the new `clean.clean_corpus` (first adopted cleaning step). `data.load` still returns the raw data so the notebook can show the defects. A check of the full vocabulary found no other misspellings.
+- **Lesson:** list every value of a categorical column with its count; misspellings show up as near-duplicate rare values.
+
 ### 2026-12-18: Label leaks into the model input through the title
 
 - **Area:** data

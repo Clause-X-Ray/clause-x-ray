@@ -15,7 +15,7 @@ import logging
 import sys
 import time
 
-from clause_xray import data, splits
+from clause_xray import clean, data, splits
 from clause_xray.log import setup_logging, step
 
 log = logging.getLogger("clause_xray.cli")
@@ -63,7 +63,7 @@ def cmd_baseline(args: argparse.Namespace) -> int:
     from clause_xray.experiments import run_baseline, write_reports
 
     with step("Load data and split"):
-        df = data.load(data.download())
+        df = clean.clean_corpus(data.load(data.download()))
         df = splits.attach_splits(df, splits.load_splits())
     r = run_baseline(df)
     jp, mp = write_reports(r)
