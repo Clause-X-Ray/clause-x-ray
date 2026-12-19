@@ -1,6 +1,6 @@
 """Decide whether a URL may be fetched: robots.txt and text-and-data-mining (TDM) opt-outs.
 
-Where this fits: :mod:`clause_xray.collect.http` calls these functions before every request
+Where this fits: :mod:`clause_xray.collect.fetch` calls these functions before every request
 (and again for every redirect hop), and :mod:`pipeline` checks page texts with
 :func:`tdm_text_reason`. Everything here is pure (strings in, decisions out), so the rules
 can be unit-tested without network.
@@ -14,7 +14,11 @@ statement), because a false "allowed" is worse than a skipped site:
 - ``<meta name="tdm-reservation" content="1">`` in the HTML,
 - statements such as "Text und Data Mining ... vorbehalten / untersagt" or a § 44b reservation.
 
-robots.txt is applied to the exact URL with our User-Agent. An unreadable robots.txt is
+robots.txt is applied to the exact URL with our User-Agent, with RFC 9309 matching
+(:func:`robots_allowed`: most specific rule wins, ``*`` and ``$`` wildcards). It is parsed
+here rather than with ``urllib.robotparser``, which uses the first matching rule in file
+order and knows no wildcards: with it, ``Allow: /`` before ``Disallow: /agb`` allowed
+``/agb``, and ``Disallow: /*agb`` did not block ``/de/agb``. An unreadable robots.txt is
 treated conservatively (see :func:`robots_decision`).
 """
 
@@ -23,9 +27,8 @@ from __future__ import annotations
 import fnmatch
 import json
 import re
-import urllib.robotparser
 from collections.abc import Mapping
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 USER_AGENT = "clause-xray-research/0.1"
 # The token robots.txt rules are matched against (the product name, without version).
@@ -37,29 +40,109 @@ ROBOTS_AGENT = "clause-xray-research"
 # ---------------------------------------------------------------------------
 
 
+RobotsGroup = tuple[set[str], list[tuple[bool, str]]]
+
+
+def parse_robots(body: str | None) -> list[RobotsGroup]:
+    """Parse robots.txt into groups ``(user-agents, [(allow, path pattern), ...])`` (RFC 9309).
+
+    A group is one or more ``user-agent`` lines followed by ``allow``/``disallow`` lines; a
+    ``user-agent`` line after a rule starts a new group. Other records (``sitemap``,
+    ``crawl-delay``) and malformed lines are ignored, comments are stripped, and an empty
+    ``disallow`` value is no rule at all. Agent names are lowercased.
+    """
+    groups: list[RobotsGroup] = []
+    agents: set[str] = set()
+    rules: list[tuple[bool, str]] = []
+    in_rules = False
+    for raw in (body or "").lstrip("\ufeff").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if ":" not in line:
+            continue
+        key, value = (x.strip() for x in line.split(":", 1))
+        key = key.lower()
+        if key == "user-agent":
+            if in_rules:  # a new group starts
+                groups.append((agents, rules))
+                agents, rules, in_rules = set(), [], False
+            agents.add(value.lower())
+        elif key in ("allow", "disallow"):
+            if not agents:
+                continue  # rule before any user-agent line: belongs to no group
+            in_rules = True
+            if value:
+                rules.append((key == "allow", value))
+    if agents:
+        groups.append((agents, rules))
+    return groups
+
+
+def _pattern_regex(pattern: str) -> re.Pattern:
+    """A robots.txt path pattern as a regex: ``*`` matches any sequence, a final ``$``
+    anchors the end; everything else is literal and matched from the start of the path."""
+    anchored = pattern.endswith("$")
+    body = pattern[:-1] if anchored else pattern
+    regex = ".*".join(re.escape(part) for part in unquote(body).split("*"))
+    return re.compile(regex + (r"\Z" if anchored else ""), re.DOTALL)
+
+
+def robots_allowed(body: str | None, url: str, agent: str = ROBOTS_AGENT) -> bool:
+    """Whether robots.txt ``body`` allows ``agent`` to fetch ``url`` (RFC 9309).
+
+    - The groups whose user-agent equals our product token (case-insensitive; a version
+      suffix like "/1.0" in the file is ignored) apply, all of them merged; if there is
+      none, the ``*`` groups; if there is none either, everything is allowed.
+    - The matching rule with the longest pattern wins ("most specific match"); on a tie
+      between allow and disallow, allow wins (RFC 9309: the least restrictive rule).
+    - Rules match the path plus query, percent-decoded. ``/robots.txt`` is always allowed.
+    """
+    parts = urlsplit(url)
+    path = unquote(parts.path or "/") + (f"?{unquote(parts.query)}" if parts.query else "")
+    if path == "/robots.txt":
+        return True
+    token = agent.lower()
+    groups = parse_robots(body)
+
+    def rules_for(match) -> list[tuple[bool, str]]:
+        return [r for agents, rules in groups if any(match(a) for a in agents) for r in rules]
+
+    rules = rules_for(lambda a: a.split("/", 1)[0].strip() == token)
+    if not any(a.split("/", 1)[0].strip() == token for agents, _ in groups for a in agents):
+        rules = rules_for(lambda a: a == "*")
+    best: tuple[int, bool] | None = None  # (pattern length, allow)
+    for allow, pattern in rules:
+        if _pattern_regex(pattern).match(path):
+            key = (len(pattern), allow)  # longer wins; on equal length True (allow) > False
+            if best is None or key > best:
+                best = key
+    return True if best is None else best[1]
+
+
 def robots_decision(
     status: int | None, body: str | None, url: str, agent: str = ROBOTS_AGENT
 ) -> tuple[bool, str]:
     """Return ``(allowed, reason)`` for ``url`` given the robots.txt response of its host.
 
-    ``status`` is the HTTP status of ``/robots.txt`` (None if the request failed).
-    The rules follow RFC 9309, with one deliberately stricter choice:
-    - 2xx: parse and apply the rules for ``agent`` (falling back to ``*``).
+    ``status`` is the HTTP status of ``/robots.txt`` (None if the request failed or the
+    file could not be used, e.g. over the size limit; see :class:`fetch.PoliteClient`).
+    The rules follow RFC 9309, with deliberately stricter choices where it would allow:
+    - 2xx: parse and apply the rules for ``agent`` (:func:`robots_allowed`).
     - 401/403: the site refuses to show its rules: disallow everything (RFC 9309 says
       "unavailable", which would allow; but a site that blocks our robots.txt request
       will block the page too, and we do not want to fetch against an unknown will).
+    - 429 (too many requests, after our retries): disallow everything. RFC 9309 lists it
+      as a 4xx ("unavailable": allow), but a site that rate-limits our robots.txt request
+      has not told us its rules, and fetching its pages anyway is the opposite of polite.
     - other 4xx (404, 410): no rules, everything allowed.
-    - 5xx or no response: unreachable, disallow everything (as RFC 9309 says).
+    - 3xx left after following redirects, 5xx or no response: disallow everything.
     """
     if status is None:
-        return False, "robots.txt unreachable (treated as disallow all)"
+        return False, "robots.txt unreachable or unusable (treated as disallow all)"
     if 200 <= status < 300:
-        rp = urllib.robotparser.RobotFileParser()
-        rp.parse((body or "").splitlines())
-        if rp.can_fetch(agent, url):
+        if robots_allowed(body, url, agent):
             return True, "allowed by robots.txt"
         return False, f"disallowed by robots.txt for {urlsplit(url).path or '/'}"
-    if status in (401, 403):
+    if status in (401, 403, 429):
         return False, f"robots.txt returned {status} (treated as disallow all)"
     if 400 <= status < 500:
         return True, f"no robots.txt ({status})"

@@ -13,7 +13,9 @@ which enforces the fetching rules, so the pipeline cannot forget one:
   follow them silently to a path or host whose robots.txt we never read.
 - the ``TDM-Reservation`` header and ``<meta name="tdm-reservation">`` checked on the answer.
 
-robots.txt and tdmrep.json are fetched once per host and cached for the run.
+robots.txt and tdmrep.json are fetched once per host and cached for the run. A robots.txt
+that cannot be used (no answer, larger than :data:`MAX_ROBOTS_BYTES`, still redirecting after
+:data:`MAX_REDIRECTS` hops) counts as "disallow all", never as an empty file that allows all.
 """
 
 from __future__ import annotations
@@ -31,6 +33,9 @@ from clause_xray.collect import policy
 log = logging.getLogger(__name__)
 
 MAX_BYTES = 5_000_000  # an AGB page is < 1 MB; anything far bigger is not what we want
+# RFC 9309 asks crawlers to parse at least 500 KiB of robots.txt. Rather than parse a cut-off
+# prefix (whose missing rules might disallow our path), a larger file means: stay out.
+MAX_ROBOTS_BYTES = 500 * 1024
 MAX_REDIRECTS = 5
 RETRY_STATUS = {429, 500, 502, 503, 504}
 
@@ -129,10 +134,13 @@ class PoliteClient:
                 time.sleep(wait)
         self._last_request[host] = time.monotonic()
 
-    def _raw_get(self, url: str) -> tuple[requests.Response | None, bytes, str | None]:
+    def _raw_get(
+        self, url: str, max_bytes: int = MAX_BYTES
+    ) -> tuple[requests.Response | None, bytes, str | None]:
         """One GET without following redirects, with rate limit and retries.
 
-        Returns (response, body, error). The body is read up to MAX_BYTES only.
+        Returns (response, body, error). The body is read up to ``max_bytes`` only; a larger
+        answer comes back as (response, b"", "response larger than ...").
         """
         host = urlsplit(url).netloc
         error = None
@@ -146,12 +154,12 @@ class PoliteClient:
                 body = b""
                 for chunk in resp.iter_content(65536):
                     body += chunk
-                    if len(body) > MAX_BYTES:
+                    if len(body) > max_bytes:
                         resp.close()
                         return (
                             resp,
                             b"",
-                            f"response larger than {MAX_BYTES // 1_000_000} MB",
+                            f"response larger than {max_bytes // 1000} kB",
                         )
                 log.debug("GET %s -> %d (%d bytes)", url, resp.status_code, len(body))
                 if resp.status_code not in RETRY_STATUS or attempt == self.retries:
@@ -176,20 +184,30 @@ class PoliteClient:
     # -- policy -------------------------------------------------------------------------
 
     def robots_allows(self, url: str) -> tuple[bool, str]:
+        """Whether robots.txt of ``url``'s host allows it (fetched once per origin)."""
         origin = _origin(url)
         if origin not in self._robots:
-            resp, body, _ = self._raw_get(origin + "/robots.txt")
-            # A redirect for robots.txt (e.g. http -> https, or to www.) is followed once:
-            # RFC 9309 says crawlers should follow at least five; one covers the usual cases.
-            if resp is not None and resp.is_redirect and resp.headers.get("location"):
-                resp, body, _ = self._raw_get(
-                    urljoin(origin + "/robots.txt", resp.headers["location"])
+            target = origin + "/robots.txt"
+            resp, body, error = self._raw_get(target, MAX_ROBOTS_BYTES)
+            # Redirects (http -> https, to www.) are followed up to MAX_REDIRECTS hops, as
+            # RFC 9309 asks (at least five). A robots.txt still redirecting after that is
+            # passed on as a 3xx status, which robots_decision treats as disallow.
+            for _ in range(MAX_REDIRECTS):
+                if resp is None or not (resp.is_redirect and resp.headers.get("location")):
+                    break
+                target = urljoin(target, resp.headers["location"])
+                resp, body, error = self._raw_get(target, MAX_ROBOTS_BYTES)
+            if resp is None or error:
+                # No answer, or an answer we could not read in full (over the size limit):
+                # status None = "unusable", i.e. disallow all. An empty body here would
+                # otherwise parse as "no rules" and allow everything.
+                log.debug("robots.txt of %s unusable: %s", origin, error)
+                self._robots[origin] = (None, "")
+            else:
+                self._robots[origin] = (
+                    resp.status_code,
+                    body.decode("utf-8", "replace") if body else "",
                 )
-            status = resp.status_code if resp is not None else None
-            self._robots[origin] = (
-                status,
-                body.decode("utf-8", "replace") if body else "",
-            )
         status, text = self._robots[origin]
         return policy.robots_decision(status, text, url)
 

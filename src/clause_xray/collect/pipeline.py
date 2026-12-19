@@ -19,7 +19,8 @@ overlap with AGB-DE (:mod:`dedup`) and writes:
 Re-running reuses ``meta.json`` and the saved HTML (no network) unless ``refetch=True``:
 improving the splitter must not mean hitting the same sites again. :func:`reextract`
 (``clause-xray collect-reextract``) goes further: it only re-splits the saved pages listed in
-``documents.csv`` and never creates an HTTP client.
+``documents.csv`` and never creates an HTTP client for shops (it may download the public
+AGB-DE CSV for the overlap flags).
 """
 
 from __future__ import annotations
@@ -200,10 +201,17 @@ def collect_one(client: PoliteClient, src: pd.Series, out_dir: Path) -> dict:
     return _skip(meta, best[1], best[2])
 
 
-def clauses_from_saved(domain: str, out_dir: Path) -> tuple[str, list[dict]]:
-    """Re-extract text and clauses from the saved HTML (no network)."""
+def clauses_from_saved(
+    domain: str, out_dir: Path, url: str | None = None
+) -> tuple[str, list[dict]]:
+    """Re-extract text and clauses from the saved HTML (no network).
+
+    ``url``: the page's final URL, passed to :func:`extract.html_to_text` exactly as
+    :func:`collect_one` does (trafilatura uses it for metadata and link handling), so a
+    re-extraction gives the same text as the original run.
+    """
     html = (out_dir / domain / "agb.html").read_text(encoding="utf-8")
-    text = extract.html_to_text(html)
+    text = extract.html_to_text(html, url or None)
     (out_dir / domain / "agb.txt").write_text(text, encoding="utf-8")
     return text, extract.split_clauses(text)
 
@@ -221,7 +229,14 @@ def run(
     refetch: bool = False,
     min_interval: float = 2.0,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Collect up to ``limit`` AGB documents; returns ``(documents, clauses)`` and writes both CSVs."""
+    """Collect up to ``limit`` AGB documents; returns ``(documents, clauses)`` and writes both CSVs.
+
+    ``min_interval`` (seconds between two requests to one host) is raised to at least 1.0
+    here, not only in the CLI: the politeness rule must hold for every caller.
+    """
+    if min_interval < 1.0:
+        log.warning("min_interval %.2fs is below the 1 s rule; using 1.0s", min_interval)
+        min_interval = 1.0
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     src = load_sources(sources)
@@ -297,7 +312,7 @@ def run(
 
 def _document_rows(meta: dict, src: pd.Series | dict, out_dir: Path) -> list[dict]:
     """Split one saved document into clause rows (masked) and update its ``meta`` counts."""
-    text, clauses = clauses_from_saved(src["domain"], out_dir)
+    text, clauses = clauses_from_saved(src["domain"], out_dir, meta.get("url") or None)
     meta["text_length"] = len(text)
     meta["n_clauses"] = len(clauses)
     meta["content_hash"] = hashlib.sha256(dedup_key(text).encode("utf-8")).hexdigest()[:16]
@@ -315,12 +330,14 @@ def _document_rows(meta: dict, src: pd.Series | dict, out_dir: Path) -> list[dic
 
 
 def reextract(out_dir: Path = DEFAULT_OUT) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Re-split every collected document from its saved ``agb.html``; never uses the network.
+    """Re-split every collected document from its saved ``agb.html``; never contacts a shop.
 
     For splitter fixes: reads ``documents.csv`` (written by :func:`run`), re-extracts the
     text and clauses of each collected document, recomputes the overlap flags and rewrites
     both CSVs. Skipped companies keep their row unchanged. No HTTP client is created here,
-    so this cannot reach a shop even by accident.
+    so this cannot reach a shop even by accident. The overlap flags need AGB-DE, so the one
+    possible download is the public AGB-DE CSV (:func:`data.download`, only if it is not
+    in ``data/raw/`` yet).
     """
     out_dir = Path(out_dir)
     docs_path = out_dir / "documents.csv"

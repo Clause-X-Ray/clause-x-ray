@@ -13,7 +13,8 @@ notebook 02 shows all three side by side.
 ``clause_xray.collect``); it writes only to data/collected/ (gitignored). ``collect-filter``
 then marks which collected clauses are usable for training (``collect/filter.py``) and writes
 ``data/collected/clauses_filtered.csv`` with a ``drop_reason`` per clause.
-``collect-reextract`` re-splits the saved pages after a splitter fix (no network).
+``collect-reextract`` re-splits the saved pages after a splitter fix; it never contacts a
+shop, but may download the public AGB-DE CSV for the overlap flags.
 
 ``build-merged`` joins cleaned AGB-DE and the filtered collected clauses into one dataset in
 data/merged/ (gitignored), see ``clause_xray.merged``.
@@ -127,6 +128,8 @@ def cmd_collect(args: argparse.Namespace) -> int:
 
 
 def cmd_collect_reextract(args: argparse.Namespace) -> int:
+    """Re-split the saved AGB pages. Never contacts a shop (no HTTP client is created); it
+    may download the public AGB-DE CSV (data.download) to recompute the overlap flags."""
     from clause_xray.collect import pipeline
 
     docs, clauses = pipeline.reextract(args.dir or pipeline.DEFAULT_OUT)
@@ -268,7 +271,8 @@ def main(argv: list[str] | None = None) -> int:
 
     cr = sub.add_parser(
         "collect-reextract",
-        help="re-split the saved AGB pages in data/collected/ (no network)",
+        help="re-split the saved AGB pages in data/collected/ (never contacts shops; "
+        "may download the AGB-DE CSV)",
     )
     cr.add_argument(
         "--dir",

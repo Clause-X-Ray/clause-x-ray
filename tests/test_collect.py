@@ -44,6 +44,53 @@ def test_robots_status_codes():
     assert not policy.robots_decision(403, "", "https://x.de/agb")[0]  # refused: stay out
     assert not policy.robots_decision(503, "", "https://x.de/agb")[0]  # unreachable: stay out
     assert not policy.robots_decision(None, None, "https://x.de/agb")[0]
+    # Rate-limited robots.txt: its rules are unknown, so stay out (not "no robots.txt").
+    assert not policy.robots_decision(429, "", "https://x.de/agb")[0]
+    assert not policy.robots_decision(301, "", "https://x.de/agb")[0]
+
+
+def allowed(robots: str, path: str) -> bool:
+    return policy.robots_allowed(robots, "https://shop.de" + path)
+
+
+def test_robots_longest_match_wins_not_file_order():
+    # urllib.robotparser took the first matching line, so "Allow: /" allowed /agb.
+    robots = "User-agent: *\nAllow: /\nDisallow: /agb\n"
+    assert not allowed(robots, "/agb")
+    assert allowed(robots, "/impressum")
+    robots = "User-agent: *\nDisallow: /agb\nAllow: /agb/kunden\n"
+    assert allowed(robots, "/agb/kunden")
+    assert not allowed(robots, "/agb/haendler")
+    # Equal length: the least restrictive rule (allow) wins.
+    assert allowed("User-agent: *\nDisallow: /agb\nAllow: /agb\n", "/agb")
+
+
+def test_robots_wildcards_and_end_anchor():
+    robots = "User-agent: *\nDisallow: /*agb\nDisallow: /*.pdf$\n"
+    assert not allowed(robots, "/de/agb")
+    assert not allowed(robots, "/service/agb-shop")
+    assert not allowed(robots, "/files/agb.pdf")
+    assert not allowed(robots, "/files/agb.pdf?v=2")  # "/*agb" still matches
+    assert allowed("User-agent: *\nDisallow: /*.pdf$\n", "/files/x.pdf?v=2")
+    assert allowed(robots, "/impressum")
+    # Query strings count, percent-encoding is decoded.
+    assert not allowed("User-agent: *\nDisallow: /*?print\n", "/agb?print=1")
+    assert not allowed("User-agent: *\nDisallow: /geschäftsbedingungen\n", "/gesch%C3%A4ftsbedingungen")
+
+
+def test_robots_agent_groups():
+    # Our own group replaces the * group entirely, even if it allows more.
+    robots = "User-agent: *\nDisallow: /\n\nUser-agent: Clause-Xray-Research/1.0\nDisallow: /intern\n"
+    assert allowed(robots, "/agb")
+    assert not allowed(robots, "/intern/x")
+    # Several user-agent lines share one group; groups for the same agent are merged.
+    robots = "User-agent: foo\nUser-agent: *\nDisallow: /a\n\nUser-agent: *\nDisallow: /b\n"
+    assert not allowed(robots, "/a") and not allowed(robots, "/b")
+    # Empty Disallow, comments, unknown records and robots.txt itself.
+    robots = "# hi\nUser-agent: *  # all\nCrawl-delay: 5\nDisallow:\nSitemap: /s.xml\n"
+    assert allowed(robots, "/agb")
+    assert allowed("User-agent: *\nDisallow: /\n", "/robots.txt")
+    assert allowed("", "/agb")
 
 
 # ---------------------------------------------------------------------------
