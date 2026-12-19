@@ -15,7 +15,7 @@ import logging
 import sys
 import time
 
-from clause_xray import clean, data, splits
+from clause_xray import data, splits
 from clause_xray.log import setup_logging, step
 
 log = logging.getLogger("clause_xray.cli")
@@ -60,16 +60,13 @@ def cmd_split(args: argparse.Namespace) -> int:
 
 def cmd_baseline(args: argparse.Namespace) -> int:
     # Imported here so `download`/`split` start fast without loading the experiment code.
-    from clause_xray.experiments import run_baseline, write_reports
+    from clause_xray.experiments import baseline_variant
 
-    with step("Load data and split"):
-        df = splits.attach_splits(data.load(data.download()), splits.load_splits())
-    with step("Clean data"):
-        # After the split: the label-noise step lets only dev rows vote.
-        df = clean.clean_corpus(df)
-    r = run_baseline(df)
-    jp, mp = write_reports(r)
-    log.info("Wrote %s and %s", jp, mp)
+    # The CLI always retrains; the notebook reuses saved results instead.
+    variant = "raw" if args.raw else "cleaned"
+    if args.raw:
+        log.info("Using the RAW data (no cleaning), for comparison only")
+    r = baseline_variant(variant, rerun=True)
 
     # Final summary: the three numbers that matter, side by side.
     log.info("Summary                      accuracy  macro-F1  text-leak")
@@ -121,6 +118,11 @@ def main(argv: list[str] | None = None) -> int:
     s.set_defaults(func=cmd_split)
 
     b = sub.add_parser("baseline", help="train and evaluate the TF-IDF baseline")
+    b.add_argument(
+        "--raw",
+        action="store_true",
+        help="train on the uncleaned data (writes reports/baseline_raw.*) to measure cleaning",
+    )
     b.set_defaults(func=cmd_baseline)
 
     args = p.parse_args(argv)

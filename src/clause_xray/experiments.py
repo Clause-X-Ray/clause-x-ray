@@ -28,6 +28,7 @@ import sklearn
 from sklearn.model_selection import StratifiedKFold
 
 from clause_xray.baseline import build_pipeline
+from clause_xray import clean, data, splits
 from clause_xray.data import REPO_ROOT
 from clause_xray.evaluate import classification_metrics
 from clause_xray.log import step
@@ -96,8 +97,11 @@ def _cross_validate(
     return metrics
 
 
-def run_baseline(df: pd.DataFrame, seed: int = 42) -> dict:
-    """Run all three evaluations. ``df`` must have ``is_test`` and ``fold`` (splits.attach_splits)."""
+def run_baseline(df: pd.DataFrame, seed: int = 42, save_model: bool = True) -> dict:
+    """Run all three evaluations. ``df`` must have ``is_test`` and ``fold`` (splits.attach_splits).
+
+    ``save_model=False`` skips writing the final model (used for the raw-data comparison run).
+    """
     # Score over every topic in the corpus, so a topic that is never predicted counts as F1=0
     # in macro-F1 instead of silently disappearing.
     labels = sorted(df["label"].unique())
@@ -145,10 +149,13 @@ def run_baseline(df: pd.DataFrame, seed: int = 42) -> dict:
     elapsed = time.perf_counter() - t0
 
     # Keep the final model: the CLI analyzer (milestone 4) can use it before the encoder exists.
-    MODELS_DIR.mkdir(exist_ok=True)
-    model_path = MODELS_DIR / "baseline_tfidf_lr.joblib"
-    joblib.dump(final, model_path)
-    log.info("Saved model to %s (%.1f MB)", model_path, model_path.stat().st_size / 1e6)
+    if save_model:
+        MODELS_DIR.mkdir(exist_ok=True)
+        model_path = MODELS_DIR / "baseline_tfidf_lr.joblib"
+        joblib.dump(final, model_path)
+        log.info(
+            "Saved model to %s (%.1f MB)", model_path, model_path.stat().st_size / 1e6
+        )
 
     weakest = sorted(contract_cv["per_label"].items(), key=lambda kv: kv[1]["f1"])[:5]
     log.info(
@@ -242,3 +249,115 @@ def write_reports(r: dict, name: str = "baseline") -> tuple[Path, Path]:
     jp.write_text(json.dumps(r, indent=2) + "\n", encoding="utf-8")
     mp.write_text(_md_report(r), encoding="utf-8")
     return jp, mp
+
+
+# ---------------------------------------------------------------------------
+# Raw vs cleaned comparison
+# ---------------------------------------------------------------------------
+
+# Report names under reports/: the cleaned run is the main baseline, the raw run exists
+# only to measure what cleaning gains.
+REPORT_NAMES = {"raw": "baseline_raw", "cleaned": "baseline"}
+
+
+def baseline_variant(variant: str, rerun: bool = False) -> dict:
+    """Return the baseline results for ``variant`` ("raw" or "cleaned").
+
+    Loads ``reports/<name>.json`` if it exists (fast: lets the notebook just display
+    saved results); otherwise, or with ``rerun=True``, trains and evaluates the baseline
+    (a few minutes on the laptop CPU) and writes the JSON and Markdown reports.
+
+    Only the cleaned run saves its model, so ``models/`` always holds the model trained
+    on cleaned data. The data is attached to the split *before* cleaning because the
+    label-noise step lets only dev rows vote.
+    """
+    if variant not in REPORT_NAMES:
+        raise ValueError(f"variant must be one of {list(REPORT_NAMES)}, got {variant!r}")
+    name = REPORT_NAMES[variant]
+    path = REPORTS_DIR / f"{name}.json"
+    if path.exists() and not rerun:
+        log.info("Loading saved %s results from %s", variant, path)
+        return load_report(name)
+
+    log.info("Running the baseline on %s data (writes %s)", variant, path)
+    with step("Load data and split"):
+        df = splits.attach_splits(data.load(data.download()), splits.load_splits())
+    if variant == "cleaned":
+        with step("Clean data"):
+            df = clean.clean_corpus(df)
+    r = run_baseline(df, save_model=variant == "cleaned")
+    r["cleaning"] = (
+        "clean.clean_corpus (7 steps)" if variant == "cleaned" else "none (raw CSV)"
+    )
+    jp, mp = write_reports(r, name=name)
+    log.info("Wrote %s and %s", jp, mp)
+    return r
+
+
+_EVALS = {
+    "random_split_cv": "Random clause split (CV)",
+    "contract_split_cv": "Contract split (CV)",
+    "held_out_test": "Held-out test contracts",
+}
+
+
+def load_report(name: str) -> dict:
+    """Read ``reports/<name>.json`` as written by :func:`write_reports`."""
+    return json.loads((REPORTS_DIR / f"{name}.json").read_text(encoding="utf-8"))
+
+
+def _macro_f1_present(per_label: dict) -> float:
+    # Macro-F1 over topics that have at least one clause in the evaluated rows. A topic
+    # with no support scores F1 = 0 by convention and drags the plain macro-F1 down
+    # without saying anything about the model ('changes' has no test clause).
+    f1s = [v["f1"] for v in per_label.values() if v["support"] > 0]
+    return float(np.mean(f1s))
+
+
+def cleaning_comparison(
+    raw: dict, cleaned: dict
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Compare two baseline reports (raw data vs cleaned data).
+
+    Returns ``(summary, per_topic)``:
+    - ``summary``: one row per evaluation, with clauses, accuracy, macro-F1 (all topics
+      and topics present) for raw and cleaned, and the change. Scores in %.
+    - ``per_topic``: held-out test F1 per topic for raw and cleaned, the change and the
+      test support, sorted by change (biggest gain first).
+    """
+    rows = []
+    for key, name in _EVALS.items():
+        a, b = raw[key], cleaned[key]
+        rows.append(
+            {
+                "Evaluation": name,
+                "Clauses (raw)": a["n"],
+                "Clauses (cleaned)": b["n"],
+                "Accuracy raw (%)": 100 * a["accuracy"],
+                "Accuracy cleaned (%)": 100 * b["accuracy"],
+                "Accuracy change (pts)": 100 * (b["accuracy"] - a["accuracy"]),
+                "Macro-F1 raw (%)": 100 * a["macro_f1"],
+                "Macro-F1 cleaned (%)": 100 * b["macro_f1"],
+                "Macro-F1 change (pts)": 100 * (b["macro_f1"] - a["macro_f1"]),
+                "Macro-F1 topics present, raw (%)": 100 * _macro_f1_present(a["per_label"]),
+                "Macro-F1 topics present, cleaned (%)": 100
+                * _macro_f1_present(b["per_label"]),
+            }
+        )
+    summary = pd.DataFrame(rows).set_index("Evaluation")
+
+    a, b = raw["held_out_test"]["per_label"], cleaned["held_out_test"]["per_label"]
+    per_topic = pd.DataFrame(
+        {
+            "Clauses in test": {t: b[t]["support"] for t in b},
+            "Test F1 raw (%)": {t: 100 * a[t]["f1"] for t in a},
+            "Test F1 cleaned (%)": {t: 100 * b[t]["f1"] for t in b},
+        }
+    )
+    per_topic = per_topic[per_topic["Clauses in test"] > 0]
+    per_topic["Change (pts)"] = (
+        per_topic["Test F1 cleaned (%)"] - per_topic["Test F1 raw (%)"]
+    )
+    per_topic.index.name = "Topic"
+    per_topic = per_topic.sort_values("Change (pts)", ascending=False)
+    return summary.round(1), per_topic.round(1)
