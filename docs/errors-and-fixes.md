@@ -20,6 +20,14 @@ Newest entries on top. Copy the template below for each new entry.
 
 <!-- Entries go below this line -->
 
+### 2026-12-19: Three rows that are not clauses
+
+- **Area:** data
+- **Symptom:** 3 rows have no usable clause text: id 3671 is empty (`"\n"`), id 389 is the spreadsheet error `#NAME?`, id 315 holds the label string `withdrawal:effects` instead of text. All three are `withdrawal` rows in training folds.
+- **Cause:** export damage in the upstream CSV (a formula error and a value pasted into the wrong column).
+- **Fix:** `clean.clean_corpus` step 2 drops every row where `clean.artifact_reason(text)` is not None and logs each dropped id. The split is assigned per contract, so it is unaffected. 3,761 rows remain.
+- **Lesson:** check for empty, error-value and label-like text before training; such rows add noise and, in the label-string case, the answer itself.
+
 ### 2026-12-19: Typos in the subtopics column
 
 - **Area:** data

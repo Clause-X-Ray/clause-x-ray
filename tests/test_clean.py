@@ -160,6 +160,7 @@ def test_clean_corpus_fixes_subtopics_without_mutating_input():
     raw = pd.DataFrame(
         {
             "id": [1, 2, 3],
+            "text": ["Zahlung per Rechnung.", "Widerruf.", "Lieferung."],
             "subtopics": ["payment:mtehods", "withrdrawal:effects", float("nan")],
         }
     )
@@ -169,6 +170,20 @@ def test_clean_corpus_fixes_subtopics_without_mutating_input():
     assert out["subtopics"].iloc[1] == "withdrawal:effects"
     assert math.isnan(out["subtopics"].iloc[2])
     pd.testing.assert_frame_equal(raw, before)  # input left untouched
+
+
+def test_clean_corpus_drops_broken_rows():
+    raw = pd.DataFrame(
+        {
+            "id": [1, 2, 3, 4],
+            "text": ["Zahlung per Rechnung.", "#NAME?", "\n", "withdrawal:effects"],
+            "subtopics": [float("nan")] * 4,
+        }
+    )
+    out = clean.clean_corpus(raw)
+    assert out["id"].tolist() == [1]
+    assert out.index.tolist() == [0]  # original index kept for traceability
+    assert len(raw) == 4
 
 
 @pytest.fixture

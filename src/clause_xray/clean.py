@@ -434,8 +434,11 @@ def clean_corpus(df: pd.DataFrame) -> pd.DataFrame:
 
     Steps (in order):
     1. Fix subtopic typos (:data:`SUBTOPIC_TYPOS`).
+    2. Drop broken rows (:func:`artifact_reason`): empty text, a spreadsheet error value
+       (``#NAME?``) or a label string in place of the clause text.
 
-    Returns a new frame; ``df`` is not modified.
+    Returns a new frame; ``df`` is not modified. Rows keep their original index and ``id``,
+    so a dropped row is traceable back to the raw CSV.
     """
     out = df.copy()
 
@@ -448,5 +451,15 @@ def clean_corpus(df: pd.DataFrame) -> pd.DataFrame:
     log.info("Clean: fixed subtopic typos in %d rows", int(changed.sum()))
     if changed.any():
         log.debug("Clean: subtopic typo row ids: %s", out.loc[changed, "id"].tolist())
+
+    # 2. Broken rows. They are not clauses: there is nothing for the model to learn from
+    # them (the label string even states the answer), and they would distort length stats.
+    # Dropping is safe for the split, which assigns whole contracts, not rows.
+    reasons = out["text"].map(artifact_reason)
+    broken = reasons.notna()
+    for row_id, reason in zip(out.loc[broken, "id"], reasons[broken]):
+        log.info("Clean: dropping row id %s (%s)", row_id, reason)
+    out = out[~broken]
+    log.info("Clean: dropped %d broken rows, %d remain", int(broken.sum()), len(out))
 
     return out
