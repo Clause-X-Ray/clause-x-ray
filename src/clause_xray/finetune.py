@@ -215,15 +215,63 @@ def _seed_everything(seed: int) -> None:
     torch.cuda.manual_seed_all(seed)
 
 
+def load_config(model_name: str):
+    """``AutoConfig`` for ``model_name``, also for old checkpoints without ``model_type``.
+
+    Some 2020-era checkpoints (e.g. deepset/gbert-base) have a config.json without
+    ``model_type``. transformers 4 guessed it from the model name; transformers 5 (Colab)
+    refuses. We then infer it from ``architectures`` ("BertForMaskedLM" -> "bert", taking
+    the longest model type that prefixes the class name) and build the config ourselves.
+    """
+    from transformers import AutoConfig
+    from transformers.models.auto.configuration_auto import CONFIG_MAPPING_NAMES
+
+    try:
+        return AutoConfig.from_pretrained(model_name)
+    except ValueError as e:
+        if "model_type" not in str(e):
+            raise
+    if Path(model_name).is_dir():
+        path = Path(model_name) / "config.json"
+    else:
+        from huggingface_hub import hf_hub_download
+
+        path = Path(hf_hub_download(model_name, "config.json"))
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    arch = (raw.get("architectures") or [""])[0]
+    candidates = [
+        k for k in CONFIG_MAPPING_NAMES
+        if arch.lower().startswith(k.replace("-", "").replace("_", ""))
+    ]
+    if not candidates:
+        raise ValueError(f"{model_name}: config.json has no model_type and {arch!r} is unknown")
+    model_type = max(candidates, key=len)
+    log.warning(
+        "%s: config.json has no model_type, using %r (from %s)", model_name, model_type, arch
+    )
+    raw.pop("architectures", None)
+    return AutoConfig.for_model(model_type, **raw)
+
+
+def load_tokenizer(model_name: str, config=None):
+    """``AutoTokenizer`` that also works for old checkpoints with only a vocab.txt.
+
+    Passing the config lets transformers pick the tokenizer class from ``model_type`` when
+    tokenizer_config.json does not name one (gbert, gelectra); without it, transformers 5
+    tries a generic converter that needs sentencepiece and fails.
+    """
+    from transformers import AutoTokenizer
+
+    return AutoTokenizer.from_pretrained(model_name, config=config or load_config(model_name))
+
+
 def token_length_table(model_name: str, texts: pd.Series, max_length: int) -> pd.DataFrame:
     """How long the clauses are in this model's tokens, and how many get truncated.
 
     Different tokenizers split German differently, so this is per model. Truncation cuts the
     end of a clause; a high share would mean the model often decides without the full text.
     """
-    from transformers import AutoTokenizer
-
-    tok = AutoTokenizer.from_pretrained(model_name)
+    tok = load_tokenizer(model_name)
     lengths = pd.Series([len(ids) for ids in tok(list(texts), truncation=False)["input_ids"]])
     return pd.DataFrame(
         {
@@ -296,7 +344,6 @@ def train_seed(
     import transformers
     from transformers import (
         AutoModelForSequenceClassification,
-        AutoTokenizer,
         get_linear_schedule_with_warmup,
     )
 
@@ -325,12 +372,15 @@ def train_seed(
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     if device.type != "cuda":
         log.warning("No GPU: training on CPU will be very slow (fine only for a smoke test)")
-    tok = AutoTokenizer.from_pretrained(cfg.model_name)
+    model_config = load_config(cfg.model_name)
+    tok = load_tokenizer(cfg.model_name, model_config)
+    # Labels go on the config: with an explicit config, from_pretrained does not apply
+    # config keyword arguments. Setting id2label also sets num_labels.
+    model_config.id2label = dict(enumerate(labels))
+    model_config.label2id = lab2id
     model = AutoModelForSequenceClassification.from_pretrained(
         cfg.model_name,
-        num_labels=len(labels),
-        id2label=dict(enumerate(labels)),
-        label2id=lab2id,
+        config=model_config,
         # A checkpoint that already has a classification head (fine-tuned for another task)
         # has the wrong number of outputs; replace it with a fresh 22-way head instead of
         # failing. Plain pretrained encoders have no head, so this changes nothing for them.
