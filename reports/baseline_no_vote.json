@@ -17,6 +17,7 @@
     "n": 2966,
     "accuracy": 0.8570465273095077,
     "macro_f1": 0.8257456906156253,
+    "macro_f1_excluded_labels": [],
     "per_label": {
       "age": {
         "precision": 0.5555555555555556,
@@ -165,6 +166,7 @@
     "n": 2966,
     "accuracy": 0.8273769386378962,
     "macro_f1": 0.8012770616412788,
+    "macro_f1_excluded_labels": [],
     "per_label": {
       "age": {
         "precision": 0.75,
@@ -301,18 +303,21 @@
     },
     "fold_macro_f1": [
       0.7861790304993505,
-      0.7785247450461852,
+      0.8155973519531463,
       0.8272762736848104,
       0.7590526160032017,
       0.8186460847449806
     ],
-    "fold_macro_f1_std": 0.025442837779317152,
+    "fold_macro_f1_std": 0.025272674019802814,
     "exact_text_leak_rate": 0.07683488924294475
   },
   "held_out_test": {
     "n": 767,
     "accuracy": 0.81877444589309,
-    "macro_f1": 0.7490084789336969,
+    "macro_f1": 0.7846755493591111,
+    "macro_f1_excluded_labels": [
+      "changes"
+    ],
     "per_label": {
       "age": {
         "precision": 1.0,
@@ -449,7 +454,153 @@
     },
     "exact_text_leak_rate": 0.04432855280312908
   },
-  "runtime_seconds": 167.1,
+  "held_out_test_no_near_dups": {
+    "n": 617,
+    "accuracy": 0.7941653160453809,
+    "macro_f1": 0.7521989492847404,
+    "macro_f1_excluded_labels": [
+      "changes"
+    ],
+    "per_label": {
+      "age": {
+        "precision": 1.0,
+        "recall": 0.5,
+        "f1": 0.6666666666666666,
+        "support": 4
+      },
+      "applicability": {
+        "precision": 0.6333333333333333,
+        "recall": 0.6129032258064516,
+        "f1": 0.6229508196721312,
+        "support": 31
+      },
+      "applicableLaw": {
+        "precision": 0.7692307692307693,
+        "recall": 0.6666666666666666,
+        "f1": 0.7142857142857143,
+        "support": 15
+      },
+      "arbitration": {
+        "precision": 0.8181818181818182,
+        "recall": 1.0,
+        "f1": 0.9,
+        "support": 9
+      },
+      "changes": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "support": 0
+      },
+      "codeOfConduct": {
+        "precision": 1.0,
+        "recall": 0.4,
+        "f1": 0.5714285714285714,
+        "support": 5
+      },
+      "conclusionOfContract": {
+        "precision": 0.6052631578947368,
+        "recall": 0.7752808988764045,
+        "f1": 0.6798029556650246,
+        "support": 89
+      },
+      "contractLanguage": {
+        "precision": 0.75,
+        "recall": 0.6,
+        "f1": 0.6666666666666666,
+        "support": 5
+      },
+      "delivery": {
+        "precision": 0.8536585365853658,
+        "recall": 0.6730769230769231,
+        "f1": 0.7526881720430108,
+        "support": 104
+      },
+      "description": {
+        "precision": 0.6666666666666666,
+        "recall": 0.4,
+        "f1": 0.5,
+        "support": 5
+      },
+      "disposal": {
+        "precision": 1.0,
+        "recall": 0.7142857142857143,
+        "f1": 0.8333333333333334,
+        "support": 7
+      },
+      "intellectualProperty": {
+        "precision": 0.6,
+        "recall": 0.8571428571428571,
+        "f1": 0.7058823529411765,
+        "support": 7
+      },
+      "liability": {
+        "precision": 0.8333333333333334,
+        "recall": 0.8823529411764706,
+        "f1": 0.8571428571428571,
+        "support": 34
+      },
+      "payment": {
+        "precision": 0.8709677419354839,
+        "recall": 0.9152542372881356,
+        "f1": 0.8925619834710744,
+        "support": 118
+      },
+      "personalData": {
+        "precision": 0.36363636363636365,
+        "recall": 0.36363636363636365,
+        "f1": 0.36363636363636365,
+        "support": 11
+      },
+      "placeOfJurisdiction": {
+        "precision": 0.8571428571428571,
+        "recall": 0.8571428571428571,
+        "f1": 0.8571428571428571,
+        "support": 7
+      },
+      "prices": {
+        "precision": 0.8,
+        "recall": 0.8,
+        "f1": 0.8,
+        "support": 20
+      },
+      "retentionOfTitle": {
+        "precision": 1.0,
+        "recall": 0.9,
+        "f1": 0.9473684210526315,
+        "support": 10
+      },
+      "severability": {
+        "precision": 0.8,
+        "recall": 1.0,
+        "f1": 0.8888888888888888,
+        "support": 4
+      },
+      "textStorage": {
+        "precision": 0.75,
+        "recall": 0.8571428571428571,
+        "f1": 0.8,
+        "support": 7
+      },
+      "warranty": {
+        "precision": 0.8627450980392157,
+        "recall": 0.8301886792452831,
+        "f1": 0.8461538461538461,
+        "support": 53
+      },
+      "withdrawal": {
+        "precision": 0.9428571428571428,
+        "recall": 0.9166666666666666,
+        "f1": 0.9295774647887324,
+        "support": 72
+      }
+    },
+    "exact_text_leak_rate": 0.0,
+    "excluded_rows": 150,
+    "excluded_share": 0.19556714471968709,
+    "near_dup_min_similarity": 0.9
+  },
+  "runtime_seconds": 311.7,
   "env": {
     "python": "3.12.14",
     "sklearn": "1.10.0",
