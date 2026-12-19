@@ -20,12 +20,20 @@ Newest entries on top. Copy the template below for each new entry.
 
 <!-- Entries go below this line -->
 
+### 2026-12-19: Damaged text, duplicated rows and inconsistent labels in AGB-DE
+
+- **Area:** data
+- **Symptom:** from the exploration notebook: ~1,000 texts with encoding damage (`1.1?Diese`, `zuru?ck`), messy whitespace or fill-in lines; 23 clauses copied within their own contract (28 extra rows), 9 of them to give the clause a second topic; 65 groups of near-identical texts across contracts with different topics; placeholders (`<<NAME>>`, `example.com`) that real AGB never contain.
+- **Cause:** export damage and annotation inconsistencies upstream; one annotator decision on a shared template was not applied consistently.
+- **Fix:** `clean.clean_corpus` runs seven steps in a fixed order (drop broken rows, blank label titles, `clean_text`, merge within-contract duplicates, majority vote on conflicting labels, mask entities, subtopic typos), each logged with its row count. It runs after `splits.attach_splits` because the majority vote counts dev rows only and never relabels test rows (25 dev rows changed, 62 in tied groups kept). On the real data: 3,764 -> 3,733 rows, test labels unchanged.
+- **Lesson:** cleaning steps that use labels must know the split, or test labels leak into training. Merging duplicates also removes 6 test rows, so cleaned test scores are on 767 instead of 773 rows.
+
 ### 2026-12-19: Three rows that are not clauses
 
 - **Area:** data
 - **Symptom:** 3 rows have no usable clause text: id 3671 is empty (`"\n"`), id 389 is the spreadsheet error `#NAME?`, id 315 holds the label string `withdrawal:effects` instead of text. All three are `withdrawal` rows in training folds.
 - **Cause:** export damage in the upstream CSV (a formula error and a value pasted into the wrong column).
-- **Fix:** `clean.clean_corpus` step 2 drops every row where `clean.artifact_reason(text)` is not None and logs each dropped id. The split is assigned per contract, so it is unaffected. 3,761 rows remain.
+- **Fix:** `clean.clean_corpus` step 1 drops every row where `clean.artifact_reason(text)` is not None and logs each dropped id. The split is assigned per contract, so it is unaffected. 3,761 rows remain.
 - **Lesson:** check for empty, error-value and label-like text before training; such rows add noise and, in the label-string case, the answer itself.
 
 ### 2026-12-19: Typos in the subtopics column
@@ -33,7 +41,7 @@ Newest entries on top. Copy the template below for each new entry.
 - **Area:** data
 - **Symptom:** the subtopic vocabulary contains `payment:mtehods` (13 rows) and `withrdrawal:effects` (1 row) next to the correct `payment:methods` and `withdrawal:effects`.
 - **Cause:** annotation typos in the upstream AGB-DE CSV.
-- **Fix:** `clean.SUBTOPIC_TYPOS` / `fix_subtopics`, applied in the pipeline through the new `clean.clean_corpus` (first adopted cleaning step). `data.load` still returns the raw data so the notebook can show the defects. A check of the full vocabulary found no other misspellings.
+- **Fix:** `clean.SUBTOPIC_TYPOS` / `fix_subtopics`, applied in the pipeline as step 7 of `clean.clean_corpus`. `data.load` still returns the raw data so the notebook can show the defects. A check of the full vocabulary found no other misspellings.
 - **Lesson:** list every value of a categorical column with its count; misspellings show up as near-duplicate rare values.
 
 ### 2026-12-18: Label leaks into the model input through the title

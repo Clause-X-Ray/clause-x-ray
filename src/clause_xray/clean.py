@@ -423,43 +423,137 @@ def merge_within_contract_duplicates(df: pd.DataFrame, key: str) -> pd.DataFrame
 # ---------------------------------------------------------------------------
 
 
+
+
 def clean_corpus(df: pd.DataFrame) -> pd.DataFrame:
-    """Apply the adopted cleaning steps to the corpus from ``data.load``.
+    """Apply the adopted cleaning steps to the corpus, in a fixed order.
 
     This is the one place where the pipeline cleans the data. ``data.load`` keeps returning
-    the raw corpus, so the exploration notebook can still show the defects; the pipeline
-    calls ``clean_corpus(data.load(...))``. Each step is added here only after it was
-    decided on, and logs how many rows it changed, so every change to the data shows up
-    in the run log.
+    the raw corpus, so the exploration notebook can still show the defects. The pipeline
+    calls ``clean_corpus(splits.attach_splits(data.load(...), ...))``: the split is
+    attached first because step 5 must know which rows are test rows. The split assigns
+    whole contracts, so dropping or merging rows afterwards cannot break it.
 
-    Steps (in order):
-    1. Fix subtopic typos (:data:`SUBTOPIC_TYPOS`).
-    2. Drop broken rows (:func:`artifact_reason`): empty text, a spreadsheet error value
-       (``#NAME?``) or a label string in place of the clause text.
+    Every step logs how many rows it changed, so each change to the data shows up in the
+    run log. Steps (in order, as decided in notebooks/01_data_exploration.ipynb):
 
-    Returns a new frame; ``df`` is not modified. Rows keep their original index and ``id``,
-    so a dropped row is traceable back to the raw CSV.
+    1. Drop broken rows (:func:`artifact_reason`): empty text, ``#NAME?``, label string.
+    2. Blank titles that are label strings (:func:`is_label_string`), a label leak.
+    3. :func:`clean_text` on text and title (encoding damage, control chars, fill-in
+       lines, whitespace).
+    4. Merge within-contract duplicates (:func:`merge_within_contract_duplicates`).
+    5. Resolve conflicting labels by majority vote of dev rows (:func:`majority_label`).
+    6. Mask placeholders and contact details (:func:`mask_entities`) in text and title.
+    7. Fix subtopic typos (:data:`SUBTOPIC_TYPOS`).
+
+    Afterwards ``input_text`` is rebuilt from the cleaned title and text, exactly as
+    ``data.load`` builds it. Inference must apply the text steps 3 and 6 to user input as
+    well, otherwise the model sees a different kind of text than it was trained on.
+
+    Needs ``is_test`` (from ``splits.attach_splits``). Returns a new frame; ``df`` is not
+    modified. Rows keep their original index and ``id`` (traceable to the raw CSV); step 4
+    adds ``merged_ids`` and ``merged_titles``.
     """
+    if "is_test" not in df:
+        raise ValueError("clean_corpus needs is_test: call splits.attach_splits first")
     out = df.copy()
 
-    # 1. Subtopic typos. The model does not read subtopics yet, but a misspelt subtopic
-    # would become a class of its own if they are ever used (e.g. as finer labels or in
-    # the UI), so they are fixed at the source.
-    fixed = out["subtopics"].map(fix_subtopics)
-    changed = fixed.ne(out["subtopics"]) & out["subtopics"].notna()
-    out["subtopics"] = fixed
-    log.info("Clean: fixed subtopic typos in %d rows", int(changed.sum()))
-    if changed.any():
-        log.debug("Clean: subtopic typo row ids: %s", out.loc[changed, "id"].tolist())
-
-    # 2. Broken rows. They are not clauses: there is nothing for the model to learn from
+    # 1. Broken rows. They are not clauses: there is nothing for the model to learn from
     # them (the label string even states the answer), and they would distort length stats.
-    # Dropping is safe for the split, which assigns whole contracts, not rows.
     reasons = out["text"].map(artifact_reason)
     broken = reasons.notna()
     for row_id, reason in zip(out.loc[broken, "id"], reasons[broken]):
-        log.info("Clean: dropping row id %s (%s)", row_id, reason)
-    out = out[~broken]
-    log.info("Clean: dropped %d broken rows, %d remain", int(broken.sum()), len(out))
+        log.info("Clean 1: dropping row id %s (%s)", row_id, reason)
+    out = out[~broken].copy()
+    log.info("Clean 1: dropped %d broken rows, %d remain", int(broken.sum()), len(out))
 
+    # 2. Label strings as titles ("payment:methods"). The title is part of the model input,
+    # so these would hand the annotation to the model. Blank them (NaN, like the titles that
+    # are missing anyway) rather than drop the rows, whose texts are fine.
+    label_title = out["title"].map(is_label_string).astype(bool)
+    for row_id, title in zip(out.loc[label_title, "id"], out.loc[label_title, "title"]):
+        log.debug("Clean 2: blanking label title of row id %s (%r)", row_id, title)
+    out["title"] = out["title"].astype(object).mask(label_title)
+    log.info("Clean 2: blanked %d titles that were label strings", int(label_title.sum()))
+
+    # 3. Text repair. Fixes defects only (no lowercasing), so the wording the model sees
+    # is the wording of the contract.
+    for col in ("text", "title"):
+        n = _apply_to_column(out, col, clean_text)
+        log.info("Clean 3: clean_text changed %d %ss", n, col)
+
+    # 4. Within-contract duplicates. Some annotators gave a clause a second topic by copying
+    # the row; merging keeps both topics in one row and stops the copy from counting twice.
+    out["key_dedup"] = out["text"].map(dedup_key)
+    n_before = len(out)
+    out = merge_within_contract_duplicates(out, "key_dedup")
+    log.info(
+        "Clean 4: merged %d within-contract duplicate copies into %d rows, %d remain",
+        n_before - len(out),
+        int((out["merged_ids"].str.len() > 1).sum()),
+        len(out),
+    )
+
+    # 5. Label noise across contracts: the same template or statutory clause carries
+    # different topics in different contracts. Rows with the same dedup key get the
+    # majority label. Only dev rows vote and only dev rows change: if test rows voted,
+    # test labels would leak into training labels, and relabelling test rows would make
+    # our scores incomparable to the dataset paper. Ties keep their labels.
+    # Known side effect: a CV validation row can be relabelled to agree with its copy in
+    # the training folds, so CV scores get a bit optimistic. Held-out test is unaffected.
+    majority = majority_label(out, "key_dedup", voters=~out["is_test"])
+    change = ~out["is_test"] & majority.notna() & majority.ne(out["label"])
+    for idx in out.index[change]:
+        old, new = out.at[idx, "topic_list"], majority[idx]
+        log.debug("Clean 5: row id %s %s -> %s", out.at[idx, "id"], old[0], new)
+        # Replace the wrong first topic; keep any further topics the row had.
+        out.at[idx, "topic_list"] = [new] + [t for t in old[1:] if t != new]
+    out["topics"] = out["topic_list"].str.join(",")
+    out["label"] = out["topic_list"].str[0]
+    ties = ~out["is_test"] & majority.isna() & label_conflict_mask(out, "key_dedup")
+    log.info(
+        "Clean 5: relabelled %d dev rows to their group's majority; %d dev rows in tied groups kept",
+        int(change.sum()),
+        int(ties.sum()),
+    )
+    out = out.drop(columns="key_dedup")
+
+    # 6. Masking. AGB-DE uses placeholders (<<NAME>>, example.com, fake phone numbers);
+    # real AGB have real names, URLs and numbers. Mapping both to the same tokens makes
+    # training text and real input look alike.
+    for col in ("text", "title"):
+        n = _apply_to_column(out, col, mask_entities)
+        log.info("Clean 6: masked entities in %d %ss", n, col)
+
+    # The model input was built by data.load from the raw columns: rebuild it.
+    out["input_text"] = (out["title"].astype(object).fillna("") + "\n" + out["text"]).str.strip()
+
+    # 7. Subtopic typos. The model does not read subtopics, but a misspelt subtopic would
+    # become a class of its own if they are ever used (finer labels, UI).
+    n = _apply_to_column(out, "subtopics", fix_subtopics)
+    log.info("Clean 7: fixed subtopic typos in %d rows", n)
+
+    log.info(
+        "Clean: done, %d rows (%d test), %d multi-topic",
+        len(out),
+        int(out["is_test"].sum()),
+        int((out["topic_list"].str.len() > 1).sum()),
+    )
     return out
+
+
+def label_conflict_mask(df: pd.DataFrame, key: str, label: str = "topics") -> pd.Series:
+    """Boolean mask of the rows that :func:`label_conflicts` would return."""
+    return pd.Series(df.index.isin(label_conflicts(df, key, label).index), index=df.index)
+
+
+def _apply_to_column(df: pd.DataFrame, col: str, func) -> int:
+    """Map ``func`` over ``df[col]`` in place and return how many values changed.
+
+    Missing values are passed to ``func`` too (the cleaning functions return them
+    unchanged) and never count as changed.
+    """
+    new = df[col].astype(object).map(func)
+    changed = int((new.ne(df[col]) & df[col].notna()).sum())
+    df[col] = new
+    return changed

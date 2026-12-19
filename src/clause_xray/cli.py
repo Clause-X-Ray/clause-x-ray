@@ -63,8 +63,10 @@ def cmd_baseline(args: argparse.Namespace) -> int:
     from clause_xray.experiments import run_baseline, write_reports
 
     with step("Load data and split"):
-        df = clean.clean_corpus(data.load(data.download()))
-        df = splits.attach_splits(df, splits.load_splits())
+        df = splits.attach_splits(data.load(data.download()), splits.load_splits())
+    with step("Clean data"):
+        # After the split: the label-noise step lets only dev rows vote.
+        df = clean.clean_corpus(df)
     r = run_baseline(df)
     jp, mp = write_reports(r)
     log.info("Wrote %s and %s", jp, mp)
