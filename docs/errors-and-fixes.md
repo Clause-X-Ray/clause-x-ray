@@ -20,6 +20,22 @@ Newest entries on top. Copy the template below for each new entry.
 
 <!-- Entries go below this line -->
 
+### 2026-12-19: Colab runs filled the free Google Drive
+
+- **Area:** training
+- **Symptom:** Drive warned that storage was almost full, although the project folder held only 2.9 GB.
+- **Cause:** files deleted from Colab go to the Drive trash and still count. Each finished seed deletes its 1.3 GB `checkpoint.pt`, and `RERUN = True` deletes whole run folders. The checkpoint is also overwritten every epoch, so Drive may keep old versions of it.
+- **Fix:** emptied the Drive trash; `RERUN` is back to `False` in notebook 03.
+- **Lesson:** keep the resume checkpoint on the Colab VM disk and save only `best/` and the metrics to Drive, or empty the trash after each model.
+
+### 2026-12-19: gelectra-base undertrained at the BERT learning rate
+
+- **Area:** training
+- **Symptom:** gelectra-base at learning rate 5e-5 reached only 81.4% validation macro-F1 after 6 epochs (gbert-base: about 89%), with train loss still at 0.65 in the last epoch (gbert: 0.10).
+- **Cause:** ELECTRA discriminators need a higher fine-tuning learning rate than BERT; the ELECTRA paper used 1e-4 for base models.
+- **Fix:** learning rate 1e-4 and up to 10 epochs. Validation macro-F1 then matched gbert (84.9 to 89.3%), but on test gelectra still lost on accuracy (82.6% vs 85.1%), so gbert-base stays the model (notebook 03, section 6).
+- **Lesson:** a train loss that is still high at the last epoch means undertrained, not overfit: raise the learning rate before adding epochs.
+
 ### 2026-12-19: gbert tokenizer failed to load on Colab (transformers 5)
 
 - **Area:** training
