@@ -20,6 +20,14 @@ Newest entries on top. Copy the template below for each new entry.
 
 <!-- Entries go below this line -->
 
+### 2026-12-19: Collected AGB: two shops are newer versions of AGB-DE test contracts
+
+- **Area:** data
+- **Symptom:** quality audit of the 50-document pilot crawl (4,382 clauses). mediamarkt.de and rosebikes.de had 23 and 17 clauses that are near-copies (similarity >= 0.9) of AGB-DE test clauses; most of their *other* clauses were 0.7-0.9 similar to the same test contract (AGB-DE test contracts 37 and 84). Further: 86 clauses elsewhere were 0.8-0.9 similar to a test clause (mostly the statutory withdrawal text and common template sentences); 5.8% of rows were fragments (withdrawal-form fill-in lines, address lines, list items torn from their list); johnreed.fitness and mcfit.com publish the same AGB (RSG Group); ebay.de alone had 346 clauses; hellofresh.de had one title on 84% of its rows (the splitter missed the headings); several shops (hoeffner, home24, armedangels, alternate) are also in AGB-DE dev (37-42 near-copies each).
+- **Cause:** AGB-DE was built from real (anonymized) shop AGB, and we crawled some of the same shops; the clause-level 0.9 near-copy flag cannot see reworded versions of a test clause. The fragments come from the HTML-to-paragraph splitter (form fields, imprint blocks, lists).
+- **Fix:** `src/clause_xray/collect/filter.py` (`clause-xray collect-filter`): drops whole documents with >= 10% (and >= 5) test near-copies, clauses >= 0.8 similar to any test clause, fragments/contact/form/heading rows, exact and near duplicates (within the collection and against AGB-DE dev), and caps a document at 160 clauses. 2,972 of 4,382 clauses (68%) are kept; a 30-clause spot check of the kept set found 29 whole clauses and one list lead-in.
+- **Lesson:** checking leakage clause by clause is not enough: check per *document* whether a collected AGB is a version of a test contract, and exclude AGB-DE shops from the seed list before crawling.
+
 ### 2026-12-19: AGB collector pilot: fragmented clauses, crash on streamed pages, test-set copies
 
 - **Area:** data

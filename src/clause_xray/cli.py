@@ -1,4 +1,4 @@
-"""Command line entry point: ``clause-xray [-v|-q] download | split | baseline | collect``.
+"""Command line entry point: ``clause-xray [-v|-q] download | split | baseline | collect | collect-filter``.
 
 Each subcommand is one step of milestone 1, in this order:
     uv run clause-xray download   # fetch + checksum the AGB-DE CSV (cached afterwards)
@@ -10,7 +10,9 @@ vote) write ``reports/baseline_raw.*`` / ``reports/baseline_no_vote.*`` for comp
 notebook 02 shows all three side by side.
 
 ``collect`` gathers public German AGB from company websites for later labelling (see
-``clause_xray.collect``); it writes only to data/collected/ (gitignored).
+``clause_xray.collect``); it writes only to data/collected/ (gitignored). ``collect-filter``
+then marks which collected clauses are usable for training (``collect/filter.py``) and writes
+``data/collected/clauses_filtered.csv`` with a ``drop_reason`` per clause.
 
 Progress goes to the terminal via logging; a full DEBUG log of every run is written to logs/.
 """
@@ -120,6 +122,48 @@ def cmd_collect(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_collect_filter(args: argparse.Namespace) -> int:
+    import pandas as pd
+
+    from clause_xray import clean
+    from clause_xray.collect import filter as cfilter
+    from clause_xray.collect.pipeline import DEFAULT_OUT
+
+    folder = args.dir or DEFAULT_OUT
+    with step("Load collected clauses and AGB-DE test texts"):
+        clauses = pd.read_csv(folder / "clauses.csv")
+        agb = clean.clean_corpus(
+            splits.attach_splits(data.load(data.download()), splits.load_splits())
+        )
+        test_texts = agb.loc[agb["is_test"], "text"].tolist()
+    with step("Filter collected clauses"):
+        out = cfilter.filter_clauses(clauses, test_texts=test_texts)
+    path = folder / "clauses_filtered.csv"
+    out.to_csv(path, index=False)
+    kept = out[out["drop_reason"].isna()]
+    with pd.option_context("display.width", 200, "display.max_columns", 20):
+        log.info("Filter steps:\n%s", cfilter.step_table(out).to_string())
+        log.info(
+            "Clause length (words):\n%s",
+            cfilter.length_table(
+                {
+                    "AGB-DE": agb["text"],
+                    "Collected": out["text"],
+                    "Collected, kept": kept["text"],
+                }
+            ).to_string(),
+        )
+        docs = cfilter.document_table(out)
+        log.info(
+            "Documents with the lowest kept share:\n%s",
+            docs[["Clauses", "Kept", "Kept (%)", "Most common title (% of rows)"]]
+            .head(10)
+            .to_string(),
+        )
+    log.info("Wrote %s (%d rows, %d kept)", path, len(out), len(kept))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         prog="clause-xray",
@@ -166,9 +210,18 @@ def main(argv: list[str] | None = None) -> int:
     b.set_defaults(func=cmd_baseline)
 
     c = sub.add_parser("collect", help="collect public German AGB into data/collected/")
-    c.add_argument("--limit", type=int, default=50, help="stop after this many AGB (default 50)")
-    c.add_argument("--sources", type=Path, default=None, help="seed CSV (default: the packaged sources.csv)")
-    c.add_argument("--out", type=Path, default=None, help="output folder (default data/collected)")
+    c.add_argument(
+        "--limit", type=int, default=50, help="stop after this many AGB (default 50)"
+    )
+    c.add_argument(
+        "--sources",
+        type=Path,
+        default=None,
+        help="seed CSV (default: the packaged sources.csv)",
+    )
+    c.add_argument(
+        "--out", type=Path, default=None, help="output folder (default data/collected)"
+    )
     c.add_argument(
         "--refetch",
         action="store_true",
@@ -181,6 +234,17 @@ def main(argv: list[str] | None = None) -> int:
         help="seconds between two requests to the same host (minimum 1.0)",
     )
     c.set_defaults(func=cmd_collect)
+
+    cf = sub.add_parser(
+        "collect-filter", help="mark which collected clauses are usable for training"
+    )
+    cf.add_argument(
+        "--dir",
+        type=Path,
+        default=None,
+        help="collected folder (default data/collected)",
+    )
+    cf.set_defaults(func=cmd_collect_filter)
 
     args = p.parse_args(argv)
     log_path = setup_logging(
