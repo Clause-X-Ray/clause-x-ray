@@ -360,9 +360,9 @@ def annotate_duplicates(
             if c in docs
         ]
     )
-    docs["template_cluster"] = docs["domain"].map(cluster)
+    docs["template_cluster"] = docs["domain"].map(cluster).astype("Int64")
     docs["share_template"] = docs["domain"].map(t["share_template"]).round(3)
-    docs["mostly_template"] = docs["domain"].map(t["mostly_template"])
+    docs["mostly_template"] = docs["domain"].map(t["mostly_template"]).astype("boolean")
     docs["test_near_copies"] = docs["domain"].map(
         clauses.groupby("contract")["near_copy_of_test"].sum()
     )
@@ -401,7 +401,7 @@ def sector_table(docs: pd.DataFrame, clauses: pd.DataFrame) -> pd.DataFrame:
             .groupby("sector")["t"]
             .mean(),
             "Mostly-template docs (%)": 100
-            * ok.groupby("sector")["mostly_template"].mean(),
+            * ok["mostly_template"].astype(float).groupby(ok["sector"]).mean(),
         }
     ).fillna({"Documents": 0, "Clauses": 0})
     t.index.name = "Sector"
@@ -417,7 +417,9 @@ def sector_table(docs: pd.DataFrame, clauses: pd.DataFrame) -> pd.DataFrame:
             "Template clauses (%)": [
                 100 * (clauses["copy_in_collected"] | clauses["copy_in_agbde"]).mean()
             ],
-            "Mostly-template docs (%)": [100 * ok["mostly_template"].mean()],
+            "Mostly-template docs (%)": [
+                100 * ok["mostly_template"].astype(float).mean()
+            ],
         },
         index=pd.Index(["All sectors"], name="Sector"),
     )

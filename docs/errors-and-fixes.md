@@ -20,6 +20,14 @@ Newest entries on top. Copy the template below for each new entry.
 
 <!-- Entries go below this line -->
 
+### 2026-12-19: AGB collector pilot: fragmented clauses, crash on streamed pages, test-set copies
+
+- **Area:** data
+- **Symptom:** first pilot run of `clause-xray collect` (50 AGB): (1) ebay.de gave 1,698 "clauses", many of them half sentences ("eine mögliche Rückerstattung des Transaktionsbetrags an den Käufer zu sichern,"); (2) ionos.de and notebooksbilliger.de failed with `RuntimeError: The content for this response was already consumed`; (3) skip links, print buttons and an English region banner ("Zum Hauptinhalt springen", "We noticed your browser is set to English") ended up as clauses; (4) 70 collected clauses, 23 of them from mediamarkt.de, are near-copies of AGB-DE test clauses.
+- **Cause:** (1) the page breaks lines inside sentences and the splitter took every line as a paragraph; a wrapped "14 Tagen nach ..." even looked like a numbered heading. (2) the body is read as a stream (size cap), and the charset fallback `resp.apparent_encoding` tries to read it again. (3) trafilatura keeps some page furniture. (4) shops reuse their own and template AGB text, and AGB-DE contains (anonymized) AGB of shops we also collect.
+- **Fix:** `collect/extract.py`: a line directly below an unfinished line (no blank line, no final punctuation) continues it, checked before heading detection (ebay.de: 1,698 -> about 350 clauses); short UI lines and English text are dropped (`is_noise`). `collect/fetch.py`: `decode_html` works on the bytes already read. (4) every clause gets `near_copy_of_test`; those rows must be dropped before any training.
+- **Lesson:** inspect first/last clauses and the most fragmented documents of every new source before trusting counts; keep raw HTML so the splitter can be improved without fetching again.
+
 ### 2026-12-19: gbert tokenizer failed to load on Colab (transformers 5)
 
 - **Area:** training

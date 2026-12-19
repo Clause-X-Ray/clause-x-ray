@@ -115,6 +115,8 @@ def find_agb_links(html: str, base_url: str) -> list[str]:
         if not url.startswith(("http://", "https://")) or not same_site(url, base_url):
             continue
         path = urlsplit(url).path.lower()
+        if path in ("", "/"):
+            continue  # an "AGB" link to the homepage itself (pilot: ab-in-den-urlaub.de)
         if path.endswith(".pdf") or _EXCLUDE.search(path):
             continue
         if _HREF_HINT.search(path):

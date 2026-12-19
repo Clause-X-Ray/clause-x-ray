@@ -19,6 +19,7 @@ robots.txt and tdmrep.json are fetched once per host and cached for the run.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 from urllib.parse import urljoin, urlsplit
@@ -62,17 +63,29 @@ def _origin(url: str) -> str:
     return f"{p.scheme}://{p.netloc}"
 
 
-def _decode(resp: requests.Response, content: bytes) -> str:
-    """Decode HTML bytes. requests assumes ISO-8859-1 when the header has no charset, which
-    garbles umlauts on UTF-8 pages; in that case use the charset declared in the page, else
-    the detected one."""
-    ctype = resp.headers.get("content-type", "").lower()
-    enc = resp.encoding if "charset=" in ctype else None
+_META_CHARSET = re.compile(r"""<meta[^>]+charset=["']?([\w-]+)""", re.IGNORECASE)
+
+
+def decode_html(content: bytes, content_type: str = "") -> str:
+    """Decode HTML bytes: header charset, else the charset declared in the page, else UTF-8
+    if the bytes are valid UTF-8, else Windows-1252.
+
+    Not ``resp.text``/``resp.apparent_encoding``: the body was read as a stream, and requests
+    raises "content already consumed" when it tries to read it again (pilot run: ionos.de,
+    notebooksbilliger.de). requests would also assume ISO-8859-1 for a header without
+    charset, which garbles umlauts on UTF-8 pages.
+    """
+    m = re.search(r"charset=[\"']?([\w-]+)", content_type, re.IGNORECASE)
+    enc = m.group(1) if m else None
     if not enc:
-        declared = requests.utils.get_encodings_from_content(
-            content[:4096].decode("ascii", "ignore")
-        )
-        enc = declared[0] if declared else resp.apparent_encoding or "utf-8"
+        # <meta charset="..."> or <meta http-equiv="Content-Type" content="...; charset=...">
+        m = _META_CHARSET.search(content[:4096].decode("ascii", "ignore"))
+        enc = m.group(1) if m else None
+    if not enc:
+        try:
+            return content.decode("utf-8")
+        except UnicodeDecodeError:
+            enc = "cp1252"
     try:
         return content.decode(enc, errors="replace")
     except LookupError:
@@ -242,7 +255,7 @@ class PoliteClient:
                     "error",
                 )
                 return res
-            res.html = _decode(resp, body)
+            res.html = decode_html(body, resp.headers.get("content-type", ""))
             if policy.tdm_meta_reserved(res.html):
                 res.tdm = "tdm-reservation meta tag"
                 res.skip_reason, res.skip_kind = (

@@ -272,3 +272,54 @@ def test_load_sources_round_robin(tmp_path):
     )
     src = load_sources(p)
     assert src["domain"].tolist() == ["a1.de", "b1.de", "a2.de", "a3.de"]
+
+
+def test_split_clauses_joins_hard_wrapped_lines():
+    # Some pages break lines inside a sentence; a wrapped "14 Tagen ..." must not become a heading.
+    text = (
+        "## 4. Widerruf\n\nDer Kunde kann den Vertrag innerhalb von\n"
+        "14 Tagen nach Erhalt der Ware widerrufen. Die Frist beginnt\n"
+        "mit dem Erhalt der Ware.\n\nDie Rücksendung ist kostenlos für den Kunden.\n"
+    )
+    clauses = extract.split_clauses(text)
+    assert len(clauses) == 2
+    assert clauses[0]["title"] == "4. Widerruf"
+    assert clauses[0]["text"] == (
+        "Der Kunde kann den Vertrag innerhalb von 14 Tagen nach Erhalt der Ware widerrufen. "
+        "Die Frist beginnt mit dem Erhalt der Ware."
+    )
+
+
+def test_agb_link_to_homepage_is_ignored():
+    html = '<a href="/">AGB</a><a href="/agb-seite">AGB</a>'
+    assert find.find_agb_links(html, "https://shop.de/") == ["https://shop.de/agb-seite"]
+
+
+def test_decode_html():
+    from clause_xray.collect.fetch import decode_html
+
+    utf8 = "<p>Gewährleistung</p>".encode()
+    assert decode_html(utf8) == "<p>Gewährleistung</p>"  # no charset anywhere: valid UTF-8
+    assert decode_html("<p>Gewähr</p>".encode("cp1252")) == "<p>Gewähr</p>"  # fallback
+    assert decode_html(utf8, "text/html; charset=utf-8") == "<p>Gewährleistung</p>"
+    latin = '<meta charset="iso-8859-1"><p>Mängel</p>'.encode("latin-1")
+    assert "Mängel" in decode_html(latin)
+
+
+def test_numbered_heading_without_space():
+    assert extract.heading_text("20.Salvatorische Klausel") == "20.Salvatorische Klausel"
+    assert extract.heading_text("3.1Grundsätzlich bieten wir Vorkasse an.") is None
+
+
+def test_page_furniture_and_markdown_escapes_are_removed():
+    text = (
+        "## 1. Geltungsbereich\n\nZum Hauptinhalt springen\n\n"
+        "We noticed your browser is set to English. Choose your preferred region to get the best experience.\n\n"
+        "3\\. Diese <u>AGB</u> gelten für alle Bestellungen über den Shop.\n\n"
+        "Zum Drucken klicken Sie hier, wenn Sie den Vertragstext speichern wollen, der hier "
+        "ausführlich steht und länger als einhundertfünfzig Zeichen ist, sodass er bleibt, weil "
+        "er Inhalt ist.\n"
+    )
+    texts = [c["text"] for c in extract.split_clauses(text)]
+    assert texts[0] == "3. Diese AGB gelten für alle Bestellungen über den Shop."
+    assert len(texts) == 2  # skip link and English banner dropped, long clause kept

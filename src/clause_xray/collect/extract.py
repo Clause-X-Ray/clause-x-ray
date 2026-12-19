@@ -205,10 +205,17 @@ def agb_reason(text: str) -> tuple[str, str] | None:
     if len(text) < MIN_AGB_CHARS:
         return "not an AGB", f"too short ({len(text)} characters, need {MIN_AGB_CHARS})"
     de, en = language_scores(text)
-    if de < 0.12 or en > de:
+    if en > de:
         return (
             "not German",
             f"not German (German stop words {de:.0%}, English {en:.0%})",
+        )
+    if de < 0.12:
+        # Few stop words in either language: a link list or a page of headings, not prose.
+        # (Pilot run: vodafone.de/agb, an index of product-specific AGB, scored 8% German.)
+        return (
+            "not an AGB",
+            f"little running text (German stop words {de:.0%}): a link list or index page?",
         )
     low = text.lower()
     found = [k for k in AGB_KEYWORDS if k in low]
@@ -262,14 +269,41 @@ _MD_HEADING = re.compile(r"^#{1,6}\s+(.*)$")
 _BOLD_LINE = re.compile(r"^\*\*(.+?)\*\*:?$")
 # "§ 3 Haftung", "3. Haftung", "3) Haftung", "3.2 Lieferzeiten", "IV. Haftung"
 _NUMBERED_HEADING = re.compile(
-    r"^(?:§\s*\d+[a-z]?\.?|\d{1,2}(?:\.\d{1,2})*[.)]?|[IVX]{1,5}\.)\s+(\S.*)$"
+    # The space after "20." is sometimes missing ("20.Salvatorische Klausel", dazn.com).
+    r"^(?:§\s*\d+[a-z]?\.?\s+|\d{1,2}(?:\.\d{1,2})*(?:[.)]\s*|\s+)|[IVX]{1,5}\.\s*)(\S.*)$"
 )
+_TERMINAL = re.compile(r"[.!?:;][\"'“”‘’)]*$")
 _LIST_ITEM = re.compile(r"^(?:[-*•]|[a-z]\))\s+")
 _EMPHASIS = re.compile(r"\*\*|__|(?<!\w)\*(?!\s)|(?<!\s)\*(?!\w)")
 
 
+# trafilatura's markdown escapes punctuation ("3\\." for "3.") and lets a few inline tags
+# through ("<u>...</u>").
+_MD_ESCAPE = re.compile(r"\\(?=[^\w\s])")
+_INLINE_TAG = re.compile(
+    r"</?(?:u|b|i|em|strong|span|sup|sub|small)\b[^>]*>", re.IGNORECASE
+)
+# Page furniture that survives extraction: skip links, print buttons, language banners.
+# Only short clauses are checked, so a real clause mentioning "drucken" is never dropped.
+_UI_NOISE = re.compile(
+    r"zum (?:haupt)?inhalt|inhalt überspringen|zum (?:footer|seitenende)|springen$"
+    r"|drucken|als pdf|adobe reader|herunterladen|browser|cookie|^nach oben$",
+    re.IGNORECASE,
+)
+UI_NOISE_MAX_CHARS = 150
+
+
 def _strip_md(line: str) -> str:
+    line = _INLINE_TAG.sub("", _MD_ESCAPE.sub("", line))
     return _EMPHASIS.sub("", line).strip()
+
+
+def is_noise(text: str) -> bool:
+    """True for page furniture and English UI text that is not part of the AGB."""
+    if len(text) <= UI_NOISE_MAX_CHARS and _UI_NOISE.search(text):
+        return True
+    de, en = language_scores(text)
+    return en > 0.1 and en > de
 
 
 def heading_text(line: str) -> str | None:
@@ -306,18 +340,35 @@ def split_clauses(text: str) -> list[dict[str, str]]:
     - a heading line starts a new section; headings with no paragraph before the next
       heading (tables of contents, the document title) produce no clauses;
     - every other line is a paragraph = one clause;
+    - a line right below an unfinished line (no blank line, no final punctuation) continues it;
     - list items are appended to the paragraph before them when that paragraph exists in
       the same section (they complete its sentence: "... indem wir: - ... - ..."),
     - markdown markup is removed and :func:`clean.clean_text` applied; fragments shorter
-      than :data:`MIN_CLAUSE_CHARS` are dropped (stray labels, "Stand: 01/2026" stays).
+      than :data:`MIN_CLAUSE_CHARS` are dropped (stray labels, "Stand: 01/2026" stays), and so
+      is page furniture (:func:`is_noise`: skip links, print buttons, English banners).
     """
     clauses: list[dict[str, str]] = []
     title = ""
     last_in_section: dict[str, str] | None = None
+    blank_before = True
     for raw in text.splitlines():
         line = raw.strip()
         if not line:
+            blank_before = True
             continue
+        # Hard-wrapped paragraphs (some pages break lines inside a sentence, e.g. ebay.de):
+        # a line directly below an unfinished line continues it. Checked before heading
+        # detection, because a wrapped "14 Tagen nach Erhalt ..." looks like "14 Heading".
+        if (
+            not blank_before
+            and last_in_section is not None
+            and not _TERMINAL.search(last_in_section["text"])
+            and not _MD_HEADING.match(line)
+            and not _LIST_ITEM.match(line)
+        ):
+            last_in_section["text"] += " " + _strip_md(line)
+            continue
+        blank_before = False
         h = heading_text(line)
         if h is not None:
             title, last_in_section = h, None
@@ -333,6 +384,6 @@ def split_clauses(text: str) -> list[dict[str, str]]:
     out = []
     for c in clauses:
         t = clean_text(c["text"])
-        if len(t) >= MIN_CLAUSE_CHARS:
+        if len(t) >= MIN_CLAUSE_CHARS and not is_noise(t):
             out.append({"title": clean_text(c["title"]), "text": t})
     return out
