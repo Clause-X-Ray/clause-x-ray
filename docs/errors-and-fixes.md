@@ -20,6 +20,14 @@ Newest entries on top. Copy the template below for each new entry.
 
 <!-- Entries go below this line -->
 
+### 2026-12-19: Cleaning raised CV scores but not the held-out score
+
+- **Area:** evaluation
+- **Symptom:** after cleaning, contract-split CV macro-F1 rose from 79.9% to 81.9%, but held-out test macro-F1 stayed at 75.0%.
+- **Cause:** an ablation (`baseline --no-vote`, notebook 02) shows the text fixes are neutral (+0.2 pts CV) and the CV gain comes from the majority vote (step 5). It relabels dev rows so that copies of a clause agree; a validation row then agrees with its copy in the training folds, so CV partly measures label consistency. Test labels are never relabelled, so the test score is unaffected.
+- **Fix:** none needed in the code (the effect is documented in `clean_corpus`). Held-out test is the headline number; CV only compares models trained on the same cleaned data.
+- **Lesson:** any cleaning that uses labels can make CV look better than the model is. Always check the effect on an untouched test set, and run an ablation when a gain is surprisingly large.
+
 ### 2026-12-19: Damaged text, duplicated rows and inconsistent labels in AGB-DE
 
 - **Area:** data

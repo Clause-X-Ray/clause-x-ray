@@ -1,8 +1,13 @@
 """Milestone 1 experiment: the TF-IDF baseline evaluated three ways.
 
 Where this fits: data.py loads the corpus, splits.py assigns every contract to the held-out
-test set or one of 5 cross-validation folds, baseline.py defines the model. This module runs
-the evaluation and writes ``reports/baseline.{json,md}``.
+test set or one of 5 cross-validation folds, clean.py cleans it, baseline.py defines the
+model. This module runs the evaluation and writes ``reports/<name>.{json,md}``.
+
+Data variants (:data:`REPORT_NAMES`, :func:`baseline_variant`): the main run uses the
+cleaned data (``reports/baseline.*``); ``raw`` and ``cleaned, no vote`` exist only to
+measure what cleaning gains. :func:`baseline_variant` loads saved results or trains and
+saves them; the CLI and ``notebooks/02_cleaning_effect.ipynb`` both use it.
 
 The three evaluations:
 1. Contract-split CV: the honest number. Folds come from the committed split file, so no
@@ -197,6 +202,8 @@ def _md_report(r: dict) -> str:
         "",
         f"Model: {r['model']}. Label: {r['label']}.",
         "",
+        f"Cleaning: {r.get('cleaning', 'none (raw CSV)')}.",
+        "",
         (
             f"Data: {d['n_clauses']} clauses from {d['n_contracts']} contracts. "
             f"Dev (cross-validation): {d['dev']['clauses']} clauses / {d['dev']['contracts']} contracts. "
@@ -255,13 +262,18 @@ def write_reports(r: dict, name: str = "baseline") -> tuple[Path, Path]:
 # Raw vs cleaned comparison
 # ---------------------------------------------------------------------------
 
-# Report names under reports/: the cleaned run is the main baseline, the raw run exists
-# only to measure what cleaning gains.
-REPORT_NAMES = {"raw": "baseline_raw", "cleaned": "baseline"}
+# Report names under reports/: the cleaned run is the main baseline. The other two exist
+# only to measure what cleaning gains: raw data, and cleaned data without the majority
+# vote (step 5), which separates the label-noise effect from the text fixes.
+REPORT_NAMES = {
+    "raw": "baseline_raw",
+    "cleaned, no vote": "baseline_no_vote",
+    "cleaned": "baseline",
+}
 
 
 def baseline_variant(variant: str, rerun: bool = False) -> dict:
-    """Return the baseline results for ``variant`` ("raw" or "cleaned").
+    """Return the baseline results for ``variant`` (a key of :data:`REPORT_NAMES`).
 
     Loads ``reports/<name>.json`` if it exists (fast: lets the notebook just display
     saved results); otherwise, or with ``rerun=True``, trains and evaluates the baseline
@@ -282,13 +294,15 @@ def baseline_variant(variant: str, rerun: bool = False) -> dict:
     log.info("Running the baseline on %s data (writes %s)", variant, path)
     with step("Load data and split"):
         df = splits.attach_splits(data.load(data.download()), splits.load_splits())
-    if variant == "cleaned":
+    if variant != "raw":
         with step("Clean data"):
-            df = clean.clean_corpus(df)
+            df = clean.clean_corpus(df, majority_vote=variant == "cleaned")
     r = run_baseline(df, save_model=variant == "cleaned")
-    r["cleaning"] = (
-        "clean.clean_corpus (7 steps)" if variant == "cleaned" else "none (raw CSV)"
-    )
+    r["cleaning"] = {
+        "raw": "none (raw CSV)",
+        "cleaned, no vote": "clean.clean_corpus without step 5 (6 steps)",
+        "cleaned": "clean.clean_corpus (7 steps)",
+    }[variant]
     jp, mp = write_reports(r, name=name)
     log.info("Wrote %s and %s", jp, mp)
     return r
@@ -361,3 +375,17 @@ def cleaning_comparison(
     per_topic.index.name = "Topic"
     per_topic = per_topic.sort_values("Change (pts)", ascending=False)
     return summary.round(1), per_topic.round(1)
+
+
+def scores_by_variant(results: dict[str, dict]) -> pd.DataFrame:
+    """Accuracy and macro-F1 (in %) for each evaluation (rows) and variant (columns).
+
+    ``results`` maps a variant name to its report, in the order the columns should have.
+    """
+    rows = {}
+    for key, name in _EVALS.items():
+        for metric, label in (("accuracy", "Accuracy"), ("macro_f1", "Macro-F1")):
+            rows[(name, label)] = {v: 100 * r[key][metric] for v, r in results.items()}
+    out = pd.DataFrame(rows).T
+    out.index.names = ["Evaluation", "Metric"]
+    return out.round(1)

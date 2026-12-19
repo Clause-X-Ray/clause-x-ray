@@ -455,3 +455,15 @@ def test_clean_text_on_real_data_only_changes_whitespace_and_known_repairs():
     texts = pd.read_csv(DEFAULT_CSV, encoding="utf-8")["text"]
     for s in texts:
         assert _skeleton(clean.clean_text(s)) == _skeleton(s)
+
+
+def test_clean_corpus_can_skip_majority_vote():
+    raw = corpus(
+        [
+            {"contract": 1, "text": VOUCHER, "topics": "payment"},
+            {"contract": 2, "text": VOUCHER, "topics": "payment"},
+            {"contract": 3, "text": VOUCHER, "topics": "conclusionOfContract"},
+        ]
+    )
+    out = clean.clean_corpus(raw, majority_vote=False)
+    assert out["label"].tolist() == ["payment", "payment", "conclusionOfContract"]

@@ -425,7 +425,7 @@ def merge_within_contract_duplicates(df: pd.DataFrame, key: str) -> pd.DataFrame
 
 
 
-def clean_corpus(df: pd.DataFrame) -> pd.DataFrame:
+def clean_corpus(df: pd.DataFrame, majority_vote: bool = True) -> pd.DataFrame:
     """Apply the adopted cleaning steps to the corpus, in a fixed order.
 
     This is the one place where the pipeline cleans the data. ``data.load`` keeps returning
@@ -449,6 +449,9 @@ def clean_corpus(df: pd.DataFrame) -> pd.DataFrame:
     Afterwards ``input_text`` is rebuilt from the cleaned title and text, exactly as
     ``data.load`` builds it. Inference must apply the text steps 3 and 6 to user input as
     well, otherwise the model sees a different kind of text than it was trained on.
+
+    ``majority_vote=False`` skips step 5 (used for the ablation in notebook 02, which
+    separates the effect of relabelling from the text fixes).
 
     Needs ``is_test`` (from ``splits.attach_splits``). Returns a new frame; ``df`` is not
     modified. Rows keep their original index and ``id`` (traceable to the raw CSV); step 4
@@ -502,7 +505,11 @@ def clean_corpus(df: pd.DataFrame) -> pd.DataFrame:
     # Known side effect: a CV validation row can be relabelled to agree with its copy in
     # the training folds, so CV scores get a bit optimistic. Held-out test is unaffected.
     majority = majority_label(out, "key_dedup", voters=~out["is_test"])
+    ties = ~out["is_test"] & majority.isna() & label_conflict_mask(out, "key_dedup")
     change = ~out["is_test"] & majority.notna() & majority.ne(out["label"])
+    if not majority_vote:
+        log.info("Clean 5: skipped (majority_vote=False), would relabel %d dev rows", int(change.sum()))
+        change[:] = False
     for idx in out.index[change]:
         old, new = out.at[idx, "topic_list"], majority[idx]
         log.debug("Clean 5: row id %s %s -> %s", out.at[idx, "id"], old[0], new)
@@ -510,7 +517,6 @@ def clean_corpus(df: pd.DataFrame) -> pd.DataFrame:
         out.at[idx, "topic_list"] = [new] + [t for t in old[1:] if t != new]
     out["topics"] = out["topic_list"].str.join(",")
     out["label"] = out["topic_list"].str[0]
-    ties = ~out["is_test"] & majority.isna() & label_conflict_mask(out, "key_dedup")
     log.info(
         "Clean 5: relabelled %d dev rows to their group's majority; %d dev rows in tied groups kept",
         int(change.sum()),

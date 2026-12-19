@@ -2,6 +2,8 @@
 
 Model: tfidf(word 1-2 + char_wb 3-5) + logistic regression (class_weight=balanced, alpha=0.1 i.e. C=10). Label: first topic (single-label).
 
+Cleaning: clean.clean_corpus (7 steps).
+
 Data: 3733 clauses from 93 contracts. Dev (cross-validation): 2966 clauses / 76 contracts. Held-out test: 767 clauses / 17 contracts.
 
 ## Random clause split vs contract split
