@@ -323,3 +323,110 @@ def test_page_furniture_and_markdown_escapes_are_removed():
     texts = [c["text"] for c in extract.split_clauses(text)]
     assert texts[0] == "3. Diese AGB gelten für alle Bestellungen über den Shop."
     assert len(texts) == 2  # skip link and English banner dropped, long clause kept
+
+
+# ---------------------------------------------------------------------------
+# Splitter fixes after the data review (invented texts, no collected content)
+# ---------------------------------------------------------------------------
+
+
+def test_section_headings_hidden_in_spans_are_promoted():
+    # Accordion headings in <span>s are dropped by trafilatura; promoted, they become <h3>.
+    html = (
+        "<div><button><span>§ 2 Kundenkonto</span></button>"
+        "<p>(1) Der Kunde legt ein Konto an.</p></div>"
+        "<p>§ 3 Die Haftung richtet sich nach dem Gesetz.</p>"  # a sentence: left alone
+    )
+    import lxml.html
+
+    doc = lxml.html.fromstring(extract.promote_section_headings(html))
+    assert [h.text_content() for h in doc.iter("h3")] == ["§ 2 Kundenkonto"]
+    assert extract.promote_section_headings("<p>kein Abschnitt</p>") == "<p>kein Abschnitt</p>"
+
+
+def test_missing_space_after_number_is_inserted():
+    text = (
+        "## 1. Allgemeines\n\n**1.1**Diese Bedingungen gelten für alle Bestellungen im Shop.\n\n"
+        "1.2Verträge schließen wir nur in deutscher Sprache mit dem Kunden.\n\n"
+        "Die Lieferung erfolgt am 1.1.2027 oder später an die angegebene Adresse.\n"
+    )
+    texts = [c["text"] for c in extract.split_clauses(text)]
+    assert texts[0].startswith("1.1 Diese Bedingungen")
+    assert texts[1].startswith("1.2 Verträge")
+    assert "1.1.2027" in texts[2]  # a date is not a section number
+
+
+def test_leading_page_furniture_is_removed():
+    text = (
+        "## Vertragsschluss\n\nnach oben\nDer Vertrag kommt mit der Bestätigung per E-Mail zustande.\n\n"
+        "```\n\n## Preise\n\nnach oben Alle Preise enthalten die gesetzliche Mehrwertsteuer.\n"
+    )
+    clauses = extract.split_clauses(text)
+    assert [c["text"] for c in clauses] == [
+        "Der Vertrag kommt mit der Bestätigung per E-Mail zustande.",
+        "Alle Preise enthalten die gesetzliche Mehrwertsteuer.",
+    ]
+    assert [c["title"] for c in clauses] == ["Vertragsschluss", "Preise"]
+
+
+FORM = (
+    "Muster-Widerrufsformular\n\n"
+    "(Wenn Sie den Vertrag widerrufen wollen, dann füllen Sie bitte dieses Formular aus und senden Sie es zurück.)\n\n"
+    "An:\nBeispiel GmbH,\nMusterweg 1,\n12345 Musterstadt\n\n"
+    "Hiermit widerrufe(n) ich/wir (*) den von mir/uns (*)\n"
+    "abgeschlossenen Vertrag über den Kauf der folgenden Waren (*)\n\n"
+    "- Bestellt am (*)/erhalten am (*)\n- Name des/der Verbraucher(s)\n- Datum\n\n"
+    "(*) Unzutreffendes streichen.\n\n"
+)
+
+
+def test_model_withdrawal_form_is_one_clause():
+    text = (
+        "## 5. Widerrufsrecht\n\nSie können den Vertrag binnen vierzehn Tagen widerrufen.\n\n"
+        + FORM
+        + "## 6. Haftung\n\nWir haften nach den gesetzlichen Vorschriften.\n"
+    )
+    clauses = extract.split_clauses(text)
+    texts = [c["text"] for c in clauses]
+    assert len(clauses) == 3
+    form = texts[1]
+    assert form.startswith("Muster-Widerrufsformular (Wenn Sie")
+    assert "Bestellt am" in form and form.endswith("Unzutreffendes streichen.")
+    assert clauses[1]["title"] == "5. Widerrufsrecht"
+    assert clauses[2] == {"title": "6. Haftung", "text": "Wir haften nach den gesetzlichen Vorschriften."}
+
+
+def test_model_withdrawal_form_without_end_line_stops_at_prose():
+    form = FORM.replace("(*) Unzutreffendes streichen.\n\n", "")
+    prose = (
+        "Die Kosten der Rücksendung trägt der Kunde, sofern die gelieferte Ware der bestellten "
+        "entspricht und der Preis der zurückzusendenden Sache einen Betrag von vierzig Euro nicht "
+        "übersteigt oder der Kunde bei einem höheren Preis der Sache zum Zeitpunkt des Widerrufs "
+        "noch nicht die Gegenleistung oder eine vertraglich vereinbarte Teilzahlung erbracht hat, "
+        "andernfalls ist die Rücksendung für ihn kostenfrei und wird von uns vollständig übernommen."
+    )
+    clauses = extract.split_clauses("## Widerruf\n\n" + form + prose + "\n")
+    assert len(clauses) == 2 and clauses[1]["text"] == prose
+
+
+def test_title_numbers_follow_the_text():
+    # Every heading is its own one-item list, so markdown numbers them all "1.".
+    text = (
+        "1. **Geltung**\n\n1.1 Diese Bedingungen gelten für alle Verträge mit Kunden.\n\n"
+        "1. **Konto**\n\n2.1 Der Kunde kann ein Kundenkonto kostenlos anlegen.\n\n"
+        "1. **Verfügbarkeit**\n\nWir bemühen uns um eine hohe Verfügbarkeit des Dienstes.\n\n"
+        "1. **Haftung**\n\n4.1 Wir haften unbeschränkt bei Vorsatz und grober Fahrlässigkeit.\n"
+    )
+    titles = [c["title"] for c in extract.split_clauses(text)]
+    assert titles == ["1. Geltung", "2. Konto", "3. Verfügbarkeit", "4. Haftung"]
+
+
+def test_numbering_restart_blanks_a_stale_title():
+    # A heading between (2) and the next (1) was lost: the old title must not carry over.
+    text = (
+        "## § 1 Geltung\n\n(1) Diese Bedingungen gelten für alle Verträge mit Kunden.\n\n"
+        "(2) Abweichende Bedingungen des Kunden gelten nicht, auch wenn wir nicht widersprechen.\n\n"
+        "(1) Die Darstellung der Waren im Shop ist kein bindendes Angebot an den Kunden.\n"
+    )
+    titles = [c["title"] for c in extract.split_clauses(text)]
+    assert titles == ["§ 1 Geltung", "§ 1 Geltung", ""]

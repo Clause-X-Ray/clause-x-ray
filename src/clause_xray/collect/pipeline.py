@@ -17,7 +17,9 @@ overlap with AGB-DE (:mod:`dedup`) and writes:
 - ``data/collected/clauses.csv`` (one row per clause, AGB-DE-like ``title``/``text``/``contract``).
 
 Re-running reuses ``meta.json`` and the saved HTML (no network) unless ``refetch=True``:
-improving the splitter must not mean hitting the same sites again.
+improving the splitter must not mean hitting the same sites again. :func:`reextract`
+(``clause-xray collect-reextract``) goes further: it only re-splits the saved pages listed in
+``documents.csv`` and never creates an HTTP client.
 """
 
 from __future__ import annotations
@@ -273,24 +275,9 @@ def run(
                     cached,
                 )
             else:
-                text, clauses = clauses_from_saved(s["domain"], out_dir)
+                clauses = _document_rows(meta, s, out_dir)
+                rows.extend(clauses)
                 n_ok += 1
-                meta["text_length"] = len(text)
-                meta["n_clauses"] = len(clauses)
-                meta["content_hash"] = hashlib.sha256(
-                    dedup_key(text).encode("utf-8")
-                ).hexdigest()[:16]
-                for i, c in enumerate(clauses):
-                    rows.append(
-                        {
-                            "contract": s["domain"],
-                            "clause_no": i,
-                            "company": s["company"],
-                            "sector": s["sector"],
-                            "title": mask_entities(c["title"]),
-                            "text": mask_entities(c["text"]),
-                        }
-                    )
                 log.info(
                     "  [%2d/%d] %-28s %-26s %3d clauses, %6d chars  (%.1fs)%s",
                     n_ok,
@@ -298,13 +285,74 @@ def run(
                     s["domain"],
                     s["sector"],
                     len(clauses),
-                    len(text),
+                    meta["text_length"],
                     time.perf_counter() - t0,
                     cached,
                 )
             metas.append(meta)
     log.info("HTTP requests this run: %d", client.n_requests)
 
+    return _write_outputs(metas, rows, out_dir)
+
+
+def _document_rows(meta: dict, src: pd.Series | dict, out_dir: Path) -> list[dict]:
+    """Split one saved document into clause rows (masked) and update its ``meta`` counts."""
+    text, clauses = clauses_from_saved(src["domain"], out_dir)
+    meta["text_length"] = len(text)
+    meta["n_clauses"] = len(clauses)
+    meta["content_hash"] = hashlib.sha256(dedup_key(text).encode("utf-8")).hexdigest()[:16]
+    return [
+        {
+            "contract": src["domain"],
+            "clause_no": i,
+            "company": src["company"],
+            "sector": src["sector"],
+            "title": mask_entities(c["title"]),
+            "text": mask_entities(c["text"]),
+        }
+        for i, c in enumerate(clauses)
+    ]
+
+
+def reextract(out_dir: Path = DEFAULT_OUT) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Re-split every collected document from its saved ``agb.html``; never uses the network.
+
+    For splitter fixes: reads ``documents.csv`` (written by :func:`run`), re-extracts the
+    text and clauses of each collected document, recomputes the overlap flags and rewrites
+    both CSVs. Skipped companies keep their row unchanged. No HTTP client is created here,
+    so this cannot reach a shop even by accident.
+    """
+    out_dir = Path(out_dir)
+    docs_path = out_dir / "documents.csv"
+    if not docs_path.exists():
+        raise FileNotFoundError(f"{docs_path} not found: run 'clause-xray collect' first")
+    old = pd.read_csv(docs_path)
+    metas: list[dict] = []
+    rows: list[dict] = []
+    with step(f"Re-extract clauses from {int(old['skip_kind'].isna().sum())} saved documents"):
+        for meta in old.to_dict("records"):
+            meta = {k: (None if isinstance(v, float) and np.isnan(v) else v) for k, v in meta.items()}
+            meta["candidates_tried"] = str(meta.get("candidates_tried") or "").split()
+            if meta.get("skip_kind") is None:
+                if not (out_dir / meta["domain"] / "agb.html").exists():
+                    raise FileNotFoundError(f"{meta['domain']}: saved agb.html is missing")
+                before = meta.get("n_clauses")
+                doc_rows = _document_rows(meta, meta, out_dir)
+                rows.extend(doc_rows)
+                log.info(
+                    "  %-28s %4s -> %4d clauses",
+                    meta["domain"],
+                    "?" if before is None else int(before),
+                    len(doc_rows),
+                )
+            metas.append(meta)
+    return _write_outputs(metas, rows, out_dir)
+
+
+def _write_outputs(
+    metas: list[dict], rows: list[dict], out_dir: Path
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Build both tables, add the overlap flags and write ``documents.csv``/``clauses.csv``."""
     docs = pd.DataFrame(metas)
     for col in ("text_length", "n_clauses", "content_hash"):
         if col not in docs:

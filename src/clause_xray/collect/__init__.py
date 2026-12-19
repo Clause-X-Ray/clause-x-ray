@@ -14,5 +14,9 @@ Modules, in pipeline order:
 - :mod:`pipeline` - runs the above over ``sources.csv`` and writes ``data/collected/``.
 - :mod:`filter`   - which collected clauses are usable for training (test leaks, fragments, copies).
 
+After a splitter fix, ``clause-xray collect-reextract`` re-splits the saved pages (no network).
+:mod:`clause_xray.merged` (``clause-xray build-merged``) then joins the filtered clauses with
+AGB-DE into one dataset in ``data/merged/``.
+
 Collected texts are third-party content: they stay in ``data/collected/`` (gitignored).
 """

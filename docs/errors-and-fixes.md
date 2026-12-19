@@ -20,6 +20,14 @@ Newest entries on top. Copy the template below for each new entry.
 
 <!-- Entries go below this line -->
 
+### 2026-12-19: Collected AGB: wrong titles, glued numbers and a split-up withdrawal form
+
+- **Area:** data
+- **Symptom:** review of the collected clauses before building the merged dataset. (1) One shop had the same title on 84% of its rows. (2) Two shops had every section title numbered "1." while the paragraphs below said "3.1", "10.2". (3) 33 rows began with a section number glued to the first word ("1.2Verträge ..."). (4) 12 rows of one shop began with "nach oben" (a back-to-top link). (5) The statutory model withdrawal form (Muster-Widerrufsformular) became one row per fill-in line ("Bestellt am", "Name des/der Verbraucher(s)", the seller's address), most of them dropped later as fragments.
+- **Cause:** (1) the shop renders its "§ N" headings as accordion buttons (`<span>` inside `<button>`); trafilatura drops them as UI, so every clause kept the first heading it did see. (2) each heading is its own one-item `<ol>`, so the markdown numbers them all "1.". (3) number and text sit in separate HTML elements with no space between. (4) the back-to-top link has no final punctuation, so the hard-wrap rule glued it to the next line. (5) the splitter treated each form line as a paragraph.
+- **Fix:** `collect/extract.py`: elements whose whole text is a "§ N Title" heading are promoted to `<h3>` before trafilatura runs (`promote_section_headings`); title numbers are repaired from the paragraph numbers below them, and a run of "1." headings is renumbered in sequence (`_fix_titles`); if paragraph numbering restarts at (1) inside a section, the stale title is blanked; a missing space after a section number is inserted; leading page furniture and code fences are removed; the model withdrawal form is kept as one clause (as AGB-DE does), ending at "Unzutreffendes streichen" or the first prose line. `clause-xray collect-reextract` re-splits the saved pages without any network access. The shop with 84% one title is now at 20% (its largest section).
+- **Lesson:** a high "most common title" share per document is a cheap, reliable alarm for lost headings; check it after every splitter change.
+
 ### 2026-12-19: Collected AGB: two shops are newer versions of AGB-DE test contracts
 
 - **Area:** data
