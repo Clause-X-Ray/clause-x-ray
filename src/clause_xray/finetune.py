@@ -24,6 +24,9 @@ Protocol:
 - Test metrics are recomputed from the saved predictions when results are loaded, with
   ``evaluate.classification_metrics``. A change to the metric code then applies to old runs too,
   without retraining.
+- A second test score leaves out test clauses with a near-copy in the dev contracts
+  (``add_no_near_dups``, same definition as the baseline report): shops copy templates, and
+  that score shows how much of a model's result is recognising copied text.
 
 Output per seed in ``<runs_dir>/<run_name>/seed<k>/``:
 ``result.json`` (config, training history, test metrics), ``test_predictions.csv``
@@ -50,7 +53,7 @@ import pandas as pd
 
 from clause_xray import clean, data, splits
 from clause_xray.data import REPO_ROOT
-from clause_xray.evaluate import classification_metrics
+from clause_xray.evaluate import classification_metrics, near_duplicate_mask
 
 log = logging.getLogger(__name__)
 
@@ -572,8 +575,39 @@ def _load_result(seed_path: Path) -> dict:
     """Read result.json and recompute test metrics from test_predictions.csv (see module doc)."""
     r = json.loads((seed_path / "result.json").read_text(encoding="utf-8"))
     preds = pd.read_csv(seed_path / "test_predictions.csv")
-    r["held_out_test"] = classification_metrics(preds["label"], preds["pred"], r["labels"])
+    # No warning per seed about topics without test clauses (`changes`): the per-topic table
+    # leaves them out, and the same message for every seed would bury the training log.
+    r["held_out_test"] = classification_metrics(
+        preds["label"], preds["pred"], r["labels"], warn_excluded=False
+    )
+    r["seed_dir"] = str(seed_path)
     return r
+
+
+def add_no_near_dups(results: list[dict], df: pd.DataFrame) -> list[dict]:
+    """Add ``held_out_test_no_near_dups`` to each result: test scores without near-copies.
+
+    ``df`` is the cleaned corpus from :func:`prepare_data`. A test clause is left out when its
+    text has a near-copy among the dev clauses (``evaluate.near_duplicate_mask``, compared on
+    the clause text as in the baseline report). The mask is computed once and applied to the
+    saved predictions, so this needs no GPU and no retraining. Returns ``results`` (changed
+    in place).
+    """
+    test, dev = df[df["is_test"]], df[~df["is_test"]]
+    near_dup = pd.Series(near_duplicate_mask(test["text"], dev["text"]), index=test["id"])
+    log.info(
+        "Test clauses with a near-copy in dev: %d of %d (%.0f%%), scored a second time without",
+        near_dup.sum(), len(near_dup), 100 * near_dup.mean(),
+    )
+    for r in results:
+        preds = pd.read_csv(Path(r["seed_dir"]) / "test_predictions.csv")
+        keep = ~preds["id"].map(near_dup).fillna(False).astype(bool).to_numpy()
+        m = classification_metrics(
+            preds["label"][keep], preds["pred"][keep], r["labels"], warn_excluded=False
+        )
+        m["excluded_rows"] = int((~keep).sum())
+        r["held_out_test_no_near_dups"] = m
+    return results
 
 
 def load_results(runs_dir: Path | None = None, run_name: str | None = None) -> list[dict]:
@@ -594,6 +628,9 @@ def seed_table(results: list[dict]) -> pd.DataFrame:
             "Val macro-F1": r["best_val_macro_f1"],
             "Test accuracy": r["held_out_test"]["accuracy"],
             "Test macro-F1": r["held_out_test"]["macro_f1"],
+            "Test macro-F1, no near-copies": r.get("held_out_test_no_near_dups", {}).get(
+                "macro_f1", np.nan
+            ),
             "Minutes": r["runtime_minutes"],
             "GPU": r["env"]["gpu"],
         }
@@ -606,7 +643,8 @@ def run_table(results: list[dict], baseline: dict | None = None) -> pd.DataFrame
     """One row per run: held-out test scores as mean and std over seeds, best first.
 
     ``baseline`` is the cleaned TF-IDF report (``experiments.load_report("baseline")``). It
-    is a single deterministic run, so its std is empty.
+    is a single deterministic run, so its std is empty. The "no near-copies" columns are
+    empty unless :func:`add_no_near_dups` ran on ``results``.
     """
     rows = []
     for run, group in pd.DataFrame(
@@ -615,6 +653,8 @@ def run_table(results: list[dict], baseline: dict | None = None) -> pd.DataFrame
                 "Run": r["run_name"],
                 "acc": r["held_out_test"]["accuracy"],
                 "f1": r["held_out_test"]["macro_f1"],
+                "acc_nd": r.get("held_out_test_no_near_dups", {}).get("accuracy", np.nan),
+                "f1_nd": r.get("held_out_test_no_near_dups", {}).get("macro_f1", np.nan),
                 "min": r["runtime_minutes"],
             }
             for r in results
@@ -627,10 +667,14 @@ def run_table(results: list[dict], baseline: dict | None = None) -> pd.DataFrame
             "Test accuracy (std)": group["acc"].std(ddof=0),
             "Test macro-F1 (mean)": group["f1"].mean(),
             "Test macro-F1 (std)": group["f1"].std(ddof=0),
+            "Test accuracy, no near-copies (mean)": group["acc_nd"].mean(),
+            "Test macro-F1, no near-copies (mean)": group["f1_nd"].mean(),
+            "Test macro-F1, no near-copies (std)": group["f1_nd"].std(ddof=0),
             "Minutes per seed": group["min"].mean(),
         })
     if baseline is not None:
         ho = baseline["held_out_test"]
+        nd = baseline.get("held_out_test_no_near_dups", {})
         rows.append({
             "Run": "TF-IDF + LR baseline",
             "Seeds": 1,
@@ -638,6 +682,9 @@ def run_table(results: list[dict], baseline: dict | None = None) -> pd.DataFrame
             "Test accuracy (std)": np.nan,
             "Test macro-F1 (mean)": ho["macro_f1"],
             "Test macro-F1 (std)": np.nan,
+            "Test accuracy, no near-copies (mean)": nd.get("accuracy", np.nan),
+            "Test macro-F1, no near-copies (mean)": nd.get("macro_f1", np.nan),
+            "Test macro-F1, no near-copies (std)": np.nan,
             "Minutes per seed": np.nan,
         })
     return (

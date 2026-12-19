@@ -102,3 +102,42 @@ def test_per_topic_table_drops_topics_without_test_clauses(tmp_path):
     t = finetune.per_topic_table(finetune.load_results(tmp_path), baseline)
     assert list(t.index) == ["a"]
     assert list(t.columns) == ["Clauses (test)", "Baseline F1", "m1 F1"]
+
+
+def test_add_no_near_dups_rescores_without_copied_test_clauses(tmp_path):
+    # Test clause 10 copies a dev clause and is predicted right; clause 11 is new and wrong.
+    # Without the copy, accuracy must drop from 0.5 to 0.
+    df = pd.DataFrame({
+        "id": [1, 2, 10, 11],
+        "text": [
+            "Der Kaufvertrag kommt mit der Annahme der Bestellung zustande.",
+            "Gerichtsstand ist der Sitz des Verkäufers.",
+            "Der Kaufvertrag kommt mit der Annahme der Bestellung zustande.",
+            "Die Ware bleibt bis zur vollständigen Bezahlung unser Eigentum.",
+        ],
+        "is_test": [False, False, True, True],
+    })
+    d = tmp_path / "m1" / "seed1"
+    d.mkdir(parents=True)
+    pd.DataFrame({"id": [10, 11], "label": ["a", "b"], "pred": ["a", "a"]}).to_csv(
+        d / "test_predictions.csv", index=False
+    )
+    (d / "result.json").write_text(json.dumps({
+        "run_name": "m1", "seed": 1, "labels": ["a", "b"], "best_epoch": 1,
+        "best_val_macro_f1": 0.5, "runtime_minutes": 1.0, "env": {"gpu": "T4"}, "history": [],
+    }), encoding="utf-8")
+
+    results = finetune.add_no_near_dups(finetune.load_results(tmp_path), df)
+    nd = results[0]["held_out_test_no_near_dups"]
+    assert results[0]["held_out_test"]["accuracy"] == 0.5
+    assert nd["excluded_rows"] == 1
+    assert nd["accuracy"] == 0.0
+
+    baseline = {
+        "held_out_test": {"accuracy": 0.6, "macro_f1": 0.5},
+        "held_out_test_no_near_dups": {"accuracy": 0.4, "macro_f1": 0.3},
+    }
+    runs = finetune.run_table(results, baseline)
+    assert runs.loc["m1", "Test accuracy, no near-copies (mean)"] == 0.0
+    assert runs.loc["TF-IDF + LR baseline", "Test macro-F1, no near-copies (mean)"] == 0.3
+    assert "Test macro-F1, no near-copies" in finetune.seed_table(results).columns
