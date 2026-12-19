@@ -360,7 +360,8 @@ def heading_text(line: str) -> str | None:
     line = line.strip()
     m = _MD_HEADING.match(line)
     if m:
-        return _strip_md(m.group(1)) or None
+        # "## ### 6. Widerrufsrecht" (a heading inside a heading in the HTML): drop every marker.
+        return _strip_md(m.group(1)).lstrip("# ").strip() or None
     m = _BOLD_LINE.match(line)
     if m and len(m.group(1)) <= 120:
         return _strip_md(m.group(1)) or None
@@ -420,8 +421,9 @@ _FORM_SHORT_WORDS = 8  # short lines inside the form (company name, city) are pa
 
 # Paragraph numbers inside a section: "(1)", "1.", "1)" (one level only).
 _PARA_NUMBER = re.compile(r"^\((\d{1,2})\)\s|^(\d{1,2})[.)]\s")
-# A heading "N. Title" and a sub-numbered paragraph "M.k ..." below it.
-_HEADING_NUMBER = re.compile(r"^(\d{1,2})([.)]\s*)(\S.*)$")
+# A heading "N. Title" (not "N.k Title": the lookahead keeps sub-sections out) and a
+# sub-numbered paragraph "M.k ..." below it.
+_HEADING_NUMBER = re.compile(r"^(\d{1,2})[.)]\s*(?!\d)\S")
 _SUB_NUMBER = re.compile(r"^(\d{1,2})\.\d{1,2}\b")
 
 
@@ -468,7 +470,7 @@ def _fix_titles(sections: list[dict]) -> None:
         m = _HEADING_NUMBER.match(sec["title"])
         if not m:
             continue
-        n, sep, rest = int(m.group(1)), m.group(2), m.group(3)
+        n = old = int(m.group(1))
         sub = next(
             (int(sm.group(1)) for c in sec["clauses"] if (sm := _SUB_NUMBER.match(c["text"]))),
             None,
@@ -477,7 +479,8 @@ def _fix_titles(sections: list[dict]) -> None:
             n = sub
         elif sub is None and n == 1 and ones >= 3 and prev is not None:
             n = prev + 1
-        sec["title"] = f"{n}{sep.rstrip()} {rest}" if sep.strip() else f"{n} {rest}"
+        if n != old:  # only the number changes; the rest of the title stays as written
+            sec["title"] = str(n) + sec["title"][len(m.group(1)) :]
         prev = n
 
 

@@ -419,6 +419,10 @@ def test_title_numbers_follow_the_text():
     )
     titles = [c["title"] for c in extract.split_clauses(text)]
     assert titles == ["1. Geltung", "2. Konto", "3. Verfügbarkeit", "4. Haftung"]
+    # A sub-section heading "3.2 Laufzeit" is not a "3." heading and is left exactly as written.
+    sub = "## 3.2 Laufzeit\n\nDer Vertrag läuft einen Monat und verlängert sich danach.\n"
+    assert extract.split_clauses(sub)[0]["title"] == "3.2 Laufzeit"
+    assert extract.heading_text("## ### 6. Widerruf") == "6. Widerruf"
 
 
 def test_numbering_restart_blanks_a_stale_title():
