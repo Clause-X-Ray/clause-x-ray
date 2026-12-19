@@ -1,4 +1,4 @@
-"""Command line entry point: ``clause-xray [-v|-q] download | split | baseline``.
+"""Command line entry point: ``clause-xray [-v|-q] download | split | baseline | collect``.
 
 Each subcommand is one step of milestone 1, in this order:
     uv run clause-xray download   # fetch + checksum the AGB-DE CSV (cached afterwards)
@@ -9,6 +9,9 @@ Each subcommand is one step of milestone 1, in this order:
 vote) write ``reports/baseline_raw.*`` / ``reports/baseline_no_vote.*`` for comparison;
 notebook 02 shows all three side by side.
 
+``collect`` gathers public German AGB from company websites for later labelling (see
+``clause_xray.collect``); it writes only to data/collected/ (gitignored).
+
 Progress goes to the terminal via logging; a full DEBUG log of every run is written to logs/.
 """
 
@@ -18,6 +21,7 @@ import argparse
 import logging
 import sys
 import time
+from pathlib import Path
 
 from clause_xray import data, splits
 from clause_xray.log import setup_logging, step
@@ -100,6 +104,22 @@ def cmd_baseline(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_collect(args: argparse.Namespace) -> int:
+    # Imported here: the collector needs trafilatura (dependency group "collect").
+    from clause_xray.collect import pipeline
+
+    docs, clauses = pipeline.run(
+        limit=args.limit,
+        sources=args.sources or pipeline.DEFAULT_SOURCES,
+        out_dir=args.out or pipeline.DEFAULT_OUT,
+        refetch=args.refetch,
+        # Politeness rule: never faster than one request per second per host.
+        min_interval=max(1.0, args.min_interval),
+    )
+    pipeline.log_report(docs, clauses)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         prog="clause-xray",
@@ -144,6 +164,23 @@ def main(argv: list[str] | None = None) -> int:
         help="clean without the majority vote (writes reports/baseline_no_vote.*), an ablation",
     )
     b.set_defaults(func=cmd_baseline)
+
+    c = sub.add_parser("collect", help="collect public German AGB into data/collected/")
+    c.add_argument("--limit", type=int, default=50, help="stop after this many AGB (default 50)")
+    c.add_argument("--sources", type=Path, default=None, help="seed CSV (default: the packaged sources.csv)")
+    c.add_argument("--out", type=Path, default=None, help="output folder (default data/collected)")
+    c.add_argument(
+        "--refetch",
+        action="store_true",
+        help="fetch again even if data/collected/<domain>/meta.json exists",
+    )
+    c.add_argument(
+        "--min-interval",
+        type=float,
+        default=2.0,
+        help="seconds between two requests to the same host (minimum 1.0)",
+    )
+    c.set_defaults(func=cmd_collect)
 
     args = p.parse_args(argv)
     log_path = setup_logging(

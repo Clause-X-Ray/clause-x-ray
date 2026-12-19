@@ -39,3 +39,6 @@ Thumbs.db
 # Secrets
 .env
 .env.*
+
+# Collected AGB texts and HTML (third-party content, never committed)
+data/collected/

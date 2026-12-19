@@ -1,0 +1,274 @@
+"""Offline tests for the AGB collector: fetch policy, link finding, AGB check, splitting, dedup.
+
+No network: every test works on strings or small in-memory frames.
+"""
+
+import pandas as pd
+
+from clause_xray.collect import dedup, extract, find, policy
+from clause_xray.collect.pipeline import load_sources
+
+# ---------------------------------------------------------------------------
+# robots.txt
+# ---------------------------------------------------------------------------
+
+ROBOTS = """
+User-agent: *
+Disallow: /checkout/
+Disallow: /account
+
+User-agent: clause-xray-research
+Disallow: /intern/
+"""
+
+
+def test_robots_applies_rules_for_our_agent():
+    ok, _ = policy.robots_decision(200, ROBOTS, "https://shop.de/agb")
+    assert ok
+    ok, why = policy.robots_decision(200, ROBOTS, "https://shop.de/intern/agb")
+    assert not ok and "disallowed" in why
+
+
+def test_robots_star_group_applies_when_no_own_group():
+    robots = "User-agent: *\nDisallow: /agb\n"
+    assert not policy.robots_decision(200, robots, "https://shop.de/agb")[0]
+    assert policy.robots_decision(200, robots, "https://shop.de/")[0]
+
+
+def test_robots_disallow_all():
+    assert not policy.robots_decision(200, "User-agent: *\nDisallow: /\n", "https://x.de/agb")[0]
+
+
+def test_robots_status_codes():
+    assert policy.robots_decision(404, "", "https://x.de/agb")[0]  # no robots.txt: allowed
+    assert not policy.robots_decision(403, "", "https://x.de/agb")[0]  # refused: stay out
+    assert not policy.robots_decision(503, "", "https://x.de/agb")[0]  # unreachable: stay out
+    assert not policy.robots_decision(None, None, "https://x.de/agb")[0]
+
+
+# ---------------------------------------------------------------------------
+# TDM reservation
+# ---------------------------------------------------------------------------
+
+
+def test_tdm_header():
+    assert policy.tdm_header_reserved({"TDM-Reservation": "1"})
+    assert policy.tdm_header_reserved({"tdm-reservation": " 1 "})
+    assert not policy.tdm_header_reserved({"TDM-Reservation": "0"})
+    assert not policy.tdm_header_reserved({"Content-Type": "text/html"})
+
+
+def test_tdm_meta_any_attribute_order():
+    assert policy.tdm_meta_reserved('<head><meta name="tdm-reservation" content="1"></head>')
+    assert policy.tdm_meta_reserved("<meta content='1' NAME='TDM-Reservation' />")
+    assert not policy.tdm_meta_reserved('<meta name="tdm-reservation" content="0">')
+    assert not policy.tdm_meta_reserved('<meta name="robots" content="1">')
+
+
+def test_tdmrep_first_matching_rule_decides():
+    rules = '[{"location": "/agb", "tdm-reservation": 0}, {"location": "/*", "tdm-reservation": 1}]'
+    assert not policy.tdmrep_reserved(rules, "https://x.de/agb")
+    assert policy.tdmrep_reserved(rules, "https://x.de/produkte/1")
+
+
+def test_tdmrep_patterns_and_bad_files():
+    assert policy.tdmrep_reserved('[{"location": "/legal/*", "tdm-reservation": 1}]', "https://x.de/legal/agb")
+    assert not policy.tdmrep_reserved('[{"location": "/legal/*", "tdm-reservation": 1}]', "https://x.de/agb")
+    assert not policy.tdmrep_reserved('[{"location": "/agb$", "tdm-reservation": 1}]', "https://x.de/agb.html")
+    assert not policy.tdmrep_reserved(None, "https://x.de/agb")
+    assert policy.tdmrep_reserved("{not json", "https://x.de/agb")  # unparsable: stay out
+
+
+def test_tdm_text_statements():
+    assert policy.tdm_text_reason(
+        "Wir behalten uns die Nutzung unserer Inhalte für Text und Data Mining im Sinne des § 44b UrhG ausdrücklich vor."
+    )
+    assert policy.tdm_text_reason("Nutzungsvorbehalt gemäß § 44b Abs. 3 UrhG: Text- und Data-Mining ist untersagt.")
+    assert policy.tdm_text_reason("We reserve all rights for text and data mining (Art. 4 DSM Directive).")
+
+
+def test_tdm_text_ignores_unrelated_text():
+    assert policy.tdm_text_reason("Die Haftung ist ausgeschlossen, soweit gesetzlich zulässig.") is None
+    assert policy.tdm_text_reason("") is None
+
+
+# ---------------------------------------------------------------------------
+# Finding the AGB link
+# ---------------------------------------------------------------------------
+
+HOME = """
+<html><body>
+<a href="/produkt/magb-lampe">Lampe</a>
+<footer>
+  <a href="/datenschutz">Datenschutz</a>
+  <a href="/nutzungsbedingungen">Nutzungsbedingungen</a>
+  <a href="/agb-haendler">AGB für Händler</a>
+  <a href="/service/agb#top">AGB</a>
+  <a href="/agb.pdf">AGB (PDF)</a>
+  <a href="https://other-site.de/agb">AGB Partner</a>
+  <a href="https://hilfe.shop.de/geschaeftsbedingungen">Allgemeine Geschäftsbedingungen</a>
+</footer></body></html>
+"""
+
+
+def test_find_agb_links_ranks_and_filters():
+    links = find.find_agb_links(HOME, "https://www.shop.de/")
+    assert links[0] == "https://www.shop.de/service/agb"  # fragment dropped, exact "AGB" text
+    assert "https://hilfe.shop.de/geschaeftsbedingungen" in links  # same site, subdomain
+    assert links.index("https://www.shop.de/nutzungsbedingungen") > 1  # weaker text
+    joined = " ".join(links)
+    assert "haendler" not in joined and ".pdf" not in joined and "other-site" not in joined
+    assert "magb-lampe" not in joined and "datenschutz" not in joined
+
+
+def test_agb_candidates_add_fallbacks_and_limit():
+    assert find.agb_candidates("<html><body>Nichts</body></html>", "https://shop.de/") == [
+        "https://shop.de/agb",
+        "https://shop.de/agb.html",
+    ]
+    assert len(find.agb_candidates(HOME, "https://www.shop.de/")) == find.MAX_CANDIDATES
+
+
+# ---------------------------------------------------------------------------
+# Is it a German AGB?
+# ---------------------------------------------------------------------------
+
+AGB_BLOCK = (
+    "# Allgemeine Geschäftsbedingungen\n\n"
+    "## § 1 Geltungsbereich\n\n"
+    "Diese Allgemeinen Geschäftsbedingungen gelten für alle Verträge, die über den Online-Shop "
+    "geschlossen werden. Abweichende Bedingungen des Kunden werden nicht anerkannt.\n\n"
+    "## § 2 Vertragsschluss\n\n"
+    "Die Darstellung der Produkte im Online-Shop stellt kein rechtlich bindendes Angebot dar. "
+    "Der Vertrag kommt erst mit unserer Auftragsbestätigung zustande. Wir nehmen das Angebot an, indem wir:\n"
+    "- eine Auftragsbestätigung per E-Mail senden oder\n"
+    "- die Ware ausliefern.\n\n"
+    "Die Bestellung kann vor dem Absenden jederzeit korrigiert werden.\n\n"
+    "## § 3 Zahlung und Lieferung\n\n"
+    "Die Zahlung erfolgt per Vorkasse, PayPal oder auf Rechnung. Die Lieferung erfolgt innerhalb "
+    "von drei bis fünf Werktagen an die angegebene Lieferadresse.\n\n"
+    "## § 4 Widerrufsrecht\n\n"
+    "Verbrauchern steht ein Widerrufsrecht nach Maßgabe der Widerrufsbelehrung zu.\n\n"
+    "## § 5 Gewährleistung und Haftung\n\n"
+    "Es gilt das gesetzliche Mängelhaftungsrecht. Wir haften unbeschränkt für Vorsatz und grobe "
+    "Fahrlässigkeit sowie nach dem Produkthaftungsgesetz.\n\n"
+)
+AGB_TEXT = AGB_BLOCK * 3
+
+
+def test_agb_reason_accepts_german_agb():
+    assert extract.agb_reason(AGB_TEXT) is None
+
+
+def test_agb_reason_rejects_short_english_and_privacy():
+    assert extract.agb_reason("AGB")[0] == "not an AGB"
+    english = (
+        "These terms and conditions apply to all orders placed with us. You may cancel the "
+        "contract within the period. We will be liable for any damage that is caused by us. "
+    ) * 30
+    assert extract.agb_reason(english)[0] == "not German"
+    privacy = (
+        "Datenschutzerklärung. Wir verarbeiten personenbezogene Daten nach der DSGVO. Der "
+        "Datenschutz und Ihre personenbezogenen Daten sind uns wichtig. Zur Zahlung und "
+        "Lieferung geben wir personenbezogene Daten weiter. Geltungsbereich, Haftung, Widerruf. "
+    ) * 20
+    kind, why = extract.agb_reason(privacy)
+    assert kind == "not an AGB" and "privacy" in why
+
+
+def test_personal_data_reason():
+    assert extract.personal_data_reason(AGB_TEXT + " Kontakt: info@shop.de, Tel. 030 1234567") is None
+    directory = " ".join(f"Filiale {i}: filiale{i}@shop.de, Tel. 030 55500{i:02d}" for i in range(12))
+    assert extract.personal_data_reason(directory).startswith("personal data")
+
+
+# ---------------------------------------------------------------------------
+# Clause splitting
+# ---------------------------------------------------------------------------
+
+
+def test_heading_detection():
+    assert extract.heading_text("## 1) Geltungsbereich") == "1) Geltungsbereich"
+    assert extract.heading_text("**Allgemeine Geschäftsbedingungen**") == "Allgemeine Geschäftsbedingungen"
+    assert extract.heading_text("§ 3 Haftung") == "§ 3 Haftung"
+    assert extract.heading_text("IV. Gewährleistung") == "IV. Gewährleistung"
+    # A numbered sentence is a clause, not a heading.
+    assert extract.heading_text("3.1 Der Vertrag kommt mit der Auftragsbestätigung zustande.") is None
+    assert extract.heading_text("Die Lieferung erfolgt innerhalb von drei Tagen") is None
+
+
+def test_split_clauses_structure():
+    clauses = extract.split_clauses(AGB_BLOCK)
+    titles = [c["title"] for c in clauses]
+    # The document title has no paragraph of its own, so it yields no clause.
+    assert "Allgemeine Geschäftsbedingungen" not in titles
+    assert titles[0] == "§ 1 Geltungsbereich"
+    # The bullet list is part of the sentence that introduces it.
+    vs = [c["text"] for c in clauses if c["title"] == "§ 2 Vertragsschluss"]
+    assert len(vs) == 2
+    assert "indem wir:\n- eine" in vs[0] and vs[0].endswith("die Ware ausliefern.")
+    assert not any(c["text"].startswith("**") for c in clauses)
+
+
+def test_split_clauses_skips_toc_and_keeps_numbered_paragraphs():
+    text = (
+        "# AGB\n\n## Inhaltsverzeichnis\n\n1. Geltungsbereich\n2. Vertragsschluss\n\n"
+        "## 1) Geltungsbereich\n\n**1.1** Diese AGB gelten für alle Verträge mit Verbrauchern.\n\n"
+        "**1.2** Für Gutscheine gelten diese AGB entsprechend.\n\nok\n"
+    )
+    clauses = extract.split_clauses(text)
+    assert [c["title"] for c in clauses] == ["1) Geltungsbereich", "1) Geltungsbereich"]
+    assert clauses[0]["text"].startswith("1.1 Diese AGB")  # bold markers removed
+    # "ok" is shorter than MIN_CLAUSE_CHARS and dropped.
+
+
+# ---------------------------------------------------------------------------
+# Templates and duplicates
+# ---------------------------------------------------------------------------
+
+TEMPLATE = [
+    "Die Darstellung der Produkte im Online-Shop stellt kein rechtlich bindendes Angebot dar.",
+    "Der Vertrag kommt mit der Annahme durch den Verkäufer zustande, spätestens mit der Lieferung.",
+    "Alle Preise verstehen sich inklusive der gesetzlichen Mehrwertsteuer und zuzüglich Versandkosten.",
+    "Es gilt das gesetzliche Mängelhaftungsrecht für alle Waren aus unserem Sortiment.",
+]
+
+
+def test_cross_document_copies_ignores_copies_within_one_document():
+    texts = [*TEMPLATE, "§ 7 " + TEMPLATE[0], "Unsere Gutscheine sind drei Jahre gültig und nicht übertragbar."]
+    docs = ["a", "a", "a", "a", "b", "b"]
+    mask, shared = dedup.cross_document_copies(texts, docs)
+    # TEMPLATE[0] in a and its renumbered copy in b match each other; nothing else crosses.
+    assert mask.tolist() == [True, False, False, False, True, False]
+    assert shared == {("a", "b"): 1, ("b", "a"): 1}
+
+
+def test_template_clusters():
+    counts = {"a": 4, "b": 4, "c": 4, "d": 10}
+    shared = {("a", "b"): 3, ("b", "a"): 3, ("c", "d"): 1, ("d", "c"): 1}
+    cl = dedup.template_clusters(counts, shared)
+    assert cl["a"] == cl["b"] == 0  # 3 of 4 clauses shared: one template
+    assert len({cl["c"], cl["d"], cl["a"]}) == 3  # 1 of 4 shared is not enough
+
+
+def test_document_template_table():
+    clauses = pd.DataFrame(
+        {
+            "doc_id": ["a", "a", "a", "b"],
+            "copy_in_collected": [True, False, False, False],
+            "copy_in_agbde": [False, True, False, False],
+        }
+    )
+    t = dedup.document_template_table(clauses)
+    assert round(t.loc["a", "share_template"], 3) == round(2 / 3, 3)
+    assert bool(t.loc["a", "mostly_template"]) and not bool(t.loc["b", "mostly_template"])
+
+
+def test_load_sources_round_robin(tmp_path):
+    p = tmp_path / "s.csv"
+    p.write_text(
+        "company,domain,sector,how_found\nA1,a1.de,x,k\nA2,a2.de,x,k\nB1,b1.de,y,k\nA3,A3.de,x,k\nA2 again,a2.de,x,k\n",
+        encoding="utf-8",
+    )
+    src = load_sources(p)
+    assert src["domain"].tolist() == ["a1.de", "b1.de", "a2.de", "a3.de"]
