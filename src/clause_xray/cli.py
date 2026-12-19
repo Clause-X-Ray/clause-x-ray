@@ -3,7 +3,11 @@
 Each subcommand is one step of milestone 1, in this order:
     uv run clause-xray download   # fetch + checksum the AGB-DE CSV (cached afterwards)
     uv run clause-xray split      # create data/splits/splits.json (once; it is committed)
-    uv run clause-xray baseline   # train/evaluate TF-IDF baseline, write reports/baseline.*
+    uv run clause-xray baseline   # clean the data, train/evaluate TF-IDF, write reports/baseline.*
+
+``baseline --raw`` (no cleaning) and ``baseline --no-vote`` (cleaning without the majority
+vote) write ``reports/baseline_raw.*`` / ``reports/baseline_no_vote.*`` for comparison;
+notebook 02 shows all three side by side.
 
 Progress goes to the terminal via logging; a full DEBUG log of every run is written to logs/.
 """
@@ -60,14 +64,13 @@ def cmd_split(args: argparse.Namespace) -> int:
 
 def cmd_baseline(args: argparse.Namespace) -> int:
     # Imported here so `download`/`split` start fast without loading the experiment code.
-    from clause_xray.experiments import run_baseline, write_reports
+    from clause_xray.experiments import baseline_variant
 
-    with step("Load data and split"):
-        df = data.load(data.download())
-        df = splits.attach_splits(df, splits.load_splits())
-    r = run_baseline(df)
-    jp, mp = write_reports(r)
-    log.info("Wrote %s and %s", jp, mp)
+    # The CLI always retrains; the notebook reuses saved results instead.
+    variant = "raw" if args.raw else "cleaned, no vote" if args.no_vote else "cleaned"
+    if variant != "cleaned":
+        log.info("Variant %r: for comparison only, the model is not saved", variant)
+    r = baseline_variant(variant, rerun=True)
 
     # Final summary: the three numbers that matter, side by side.
     log.info("Summary                      accuracy  macro-F1  text-leak")
@@ -119,6 +122,17 @@ def main(argv: list[str] | None = None) -> int:
     s.set_defaults(func=cmd_split)
 
     b = sub.add_parser("baseline", help="train and evaluate the TF-IDF baseline")
+    which = b.add_mutually_exclusive_group()
+    which.add_argument(
+        "--raw",
+        action="store_true",
+        help="train on the uncleaned data (writes reports/baseline_raw.*) to measure cleaning",
+    )
+    which.add_argument(
+        "--no-vote",
+        action="store_true",
+        help="clean without the majority vote (writes reports/baseline_no_vote.*), an ablation",
+    )
     b.set_defaults(func=cmd_baseline)
 
     args = p.parse_args(argv)

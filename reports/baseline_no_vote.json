@@ -1,0 +1,460 @@
+{
+  "model": "tfidf(word 1-2 + char_wb 3-5) + logistic regression (class_weight=balanced, alpha=0.1 i.e. C=10)",
+  "label": "first topic (single-label)",
+  "data": {
+    "n_clauses": 3733,
+    "n_contracts": 93,
+    "dev": {
+      "clauses": 2966,
+      "contracts": 76
+    },
+    "test": {
+      "clauses": 767,
+      "contracts": 17
+    }
+  },
+  "random_split_cv": {
+    "n": 2966,
+    "accuracy": 0.8570465273095077,
+    "macro_f1": 0.8257456906156253,
+    "per_label": {
+      "age": {
+        "precision": 0.5555555555555556,
+        "recall": 0.38461538461538464,
+        "f1": 0.45454545454545453,
+        "support": 13
+      },
+      "applicability": {
+        "precision": 0.7109375,
+        "recall": 0.8053097345132744,
+        "f1": 0.7551867219917012,
+        "support": 113
+      },
+      "applicableLaw": {
+        "precision": 0.9032258064516129,
+        "recall": 0.835820895522388,
+        "f1": 0.8682170542635659,
+        "support": 67
+      },
+      "arbitration": {
+        "precision": 0.9620253164556962,
+        "recall": 0.9620253164556962,
+        "f1": 0.9620253164556962,
+        "support": 79
+      },
+      "changes": {
+        "precision": 0.5,
+        "recall": 0.2222222222222222,
+        "f1": 0.3076923076923077,
+        "support": 9
+      },
+      "codeOfConduct": {
+        "precision": 0.9444444444444444,
+        "recall": 0.7391304347826086,
+        "f1": 0.8292682926829268,
+        "support": 23
+      },
+      "conclusionOfContract": {
+        "precision": 0.8147268408551069,
+        "recall": 0.7707865168539326,
+        "f1": 0.792147806004619,
+        "support": 445
+      },
+      "contractLanguage": {
+        "precision": 0.9473684210526315,
+        "recall": 0.972972972972973,
+        "f1": 0.96,
+        "support": 37
+      },
+      "delivery": {
+        "precision": 0.7961432506887053,
+        "recall": 0.8210227272727273,
+        "f1": 0.8083916083916084,
+        "support": 352
+      },
+      "description": {
+        "precision": 0.7647058823529411,
+        "recall": 0.7428571428571429,
+        "f1": 0.7536231884057971,
+        "support": 35
+      },
+      "disposal": {
+        "precision": 1.0,
+        "recall": 0.9655172413793104,
+        "f1": 0.9824561403508771,
+        "support": 29
+      },
+      "intellectualProperty": {
+        "precision": 0.9285714285714286,
+        "recall": 0.8666666666666667,
+        "f1": 0.896551724137931,
+        "support": 30
+      },
+      "liability": {
+        "precision": 0.8653846153846154,
+        "recall": 0.8282208588957055,
+        "f1": 0.8463949843260188,
+        "support": 163
+      },
+      "payment": {
+        "precision": 0.8832997987927566,
+        "recall": 0.8940936863543788,
+        "f1": 0.888663967611336,
+        "support": 491
+      },
+      "personalData": {
+        "precision": 0.8598130841121495,
+        "recall": 0.8932038834951457,
+        "f1": 0.8761904761904762,
+        "support": 103
+      },
+      "placeOfJurisdiction": {
+        "precision": 0.9230769230769231,
+        "recall": 0.9230769230769231,
+        "f1": 0.9230769230769231,
+        "support": 39
+      },
+      "prices": {
+        "precision": 0.6923076923076923,
+        "recall": 0.7377049180327869,
+        "f1": 0.7142857142857143,
+        "support": 122
+      },
+      "retentionOfTitle": {
+        "precision": 0.9387755102040817,
+        "recall": 0.9484536082474226,
+        "f1": 0.9435897435897436,
+        "support": 97
+      },
+      "severability": {
+        "precision": 0.9230769230769231,
+        "recall": 0.8888888888888888,
+        "f1": 0.9056603773584906,
+        "support": 27
+      },
+      "textStorage": {
+        "precision": 0.8636363636363636,
+        "recall": 0.8837209302325582,
+        "f1": 0.8735632183908046,
+        "support": 43
+      },
+      "warranty": {
+        "precision": 0.890295358649789,
+        "recall": 0.8755186721991701,
+        "f1": 0.8828451882845189,
+        "support": 241
+      },
+      "withdrawal": {
+        "precision": 0.9285714285714286,
+        "recall": 0.9558823529411765,
+        "f1": 0.9420289855072463,
+        "support": 408
+      }
+    },
+    "fold_macro_f1": [
+      0.7998422499204264,
+      0.8462991262281857,
+      0.7964859778316593,
+      0.8426857059139009,
+      0.7848557220000466
+    ],
+    "fold_macro_f1_std": 0.02538767173801049,
+    "exact_text_leak_rate": 0.07012735562482612
+  },
+  "contract_split_cv": {
+    "n": 2966,
+    "accuracy": 0.8273769386378962,
+    "macro_f1": 0.8012770616412788,
+    "per_label": {
+      "age": {
+        "precision": 0.75,
+        "recall": 0.46153846153846156,
+        "f1": 0.5714285714285714,
+        "support": 13
+      },
+      "applicability": {
+        "precision": 0.6724137931034483,
+        "recall": 0.6902654867256637,
+        "f1": 0.6812227074235808,
+        "support": 113
+      },
+      "applicableLaw": {
+        "precision": 0.8852459016393442,
+        "recall": 0.8059701492537313,
+        "f1": 0.84375,
+        "support": 67
+      },
+      "arbitration": {
+        "precision": 0.9743589743589743,
+        "recall": 0.9620253164556962,
+        "f1": 0.9681528662420382,
+        "support": 79
+      },
+      "changes": {
+        "precision": 0.5,
+        "recall": 0.1111111111111111,
+        "f1": 0.18181818181818182,
+        "support": 9
+      },
+      "codeOfConduct": {
+        "precision": 1.0,
+        "recall": 0.7391304347826086,
+        "f1": 0.85,
+        "support": 23
+      },
+      "conclusionOfContract": {
+        "precision": 0.751131221719457,
+        "recall": 0.7460674157303371,
+        "f1": 0.7485907553551296,
+        "support": 445
+      },
+      "contractLanguage": {
+        "precision": 0.9722222222222222,
+        "recall": 0.9459459459459459,
+        "f1": 0.958904109589041,
+        "support": 37
+      },
+      "delivery": {
+        "precision": 0.7762803234501348,
+        "recall": 0.8181818181818182,
+        "f1": 0.7966804979253111,
+        "support": 352
+      },
+      "description": {
+        "precision": 0.6774193548387096,
+        "recall": 0.6,
+        "f1": 0.6363636363636364,
+        "support": 35
+      },
+      "disposal": {
+        "precision": 1.0,
+        "recall": 0.9655172413793104,
+        "f1": 0.9824561403508771,
+        "support": 29
+      },
+      "intellectualProperty": {
+        "precision": 0.8461538461538461,
+        "recall": 0.7333333333333333,
+        "f1": 0.7857142857142857,
+        "support": 30
+      },
+      "liability": {
+        "precision": 0.8580246913580247,
+        "recall": 0.852760736196319,
+        "f1": 0.8553846153846154,
+        "support": 163
+      },
+      "payment": {
+        "precision": 0.8340080971659919,
+        "recall": 0.8391038696537678,
+        "f1": 0.8365482233502538,
+        "support": 491
+      },
+      "personalData": {
+        "precision": 0.8380952380952381,
+        "recall": 0.8543689320388349,
+        "f1": 0.8461538461538461,
+        "support": 103
+      },
+      "placeOfJurisdiction": {
+        "precision": 0.9,
+        "recall": 0.9230769230769231,
+        "f1": 0.9113924050632911,
+        "support": 39
+      },
+      "prices": {
+        "precision": 0.6766917293233082,
+        "recall": 0.7377049180327869,
+        "f1": 0.7058823529411765,
+        "support": 122
+      },
+      "retentionOfTitle": {
+        "precision": 0.9393939393939394,
+        "recall": 0.9587628865979382,
+        "f1": 0.9489795918367347,
+        "support": 97
+      },
+      "severability": {
+        "precision": 0.92,
+        "recall": 0.8518518518518519,
+        "f1": 0.8846153846153846,
+        "support": 27
+      },
+      "textStorage": {
+        "precision": 0.8636363636363636,
+        "recall": 0.8837209302325582,
+        "f1": 0.8735632183908046,
+        "support": 43
+      },
+      "warranty": {
+        "precision": 0.8553191489361702,
+        "recall": 0.8340248962655602,
+        "f1": 0.8445378151260504,
+        "support": 241
+      },
+      "withdrawal": {
+        "precision": 0.910411622276029,
+        "recall": 0.9215686274509803,
+        "f1": 0.9159561510353228,
+        "support": 408
+      }
+    },
+    "fold_macro_f1": [
+      0.7861790304993505,
+      0.7785247450461852,
+      0.8272762736848104,
+      0.7590526160032017,
+      0.8186460847449806
+    ],
+    "fold_macro_f1_std": 0.025442837779317152,
+    "exact_text_leak_rate": 0.07683488924294475
+  },
+  "held_out_test": {
+    "n": 767,
+    "accuracy": 0.81877444589309,
+    "macro_f1": 0.7490084789336969,
+    "per_label": {
+      "age": {
+        "precision": 1.0,
+        "recall": 0.5,
+        "f1": 0.6666666666666666,
+        "support": 4
+      },
+      "applicability": {
+        "precision": 0.6285714285714286,
+        "recall": 0.6285714285714286,
+        "f1": 0.6285714285714286,
+        "support": 35
+      },
+      "applicableLaw": {
+        "precision": 0.8235294117647058,
+        "recall": 0.7368421052631579,
+        "f1": 0.7777777777777778,
+        "support": 19
+      },
+      "arbitration": {
+        "precision": 0.8947368421052632,
+        "recall": 1.0,
+        "f1": 0.9444444444444444,
+        "support": 17
+      },
+      "changes": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "support": 0
+      },
+      "codeOfConduct": {
+        "precision": 1.0,
+        "recall": 0.5,
+        "f1": 0.6666666666666666,
+        "support": 6
+      },
+      "conclusionOfContract": {
+        "precision": 0.6299212598425197,
+        "recall": 0.7766990291262136,
+        "f1": 0.6956521739130435,
+        "support": 103
+      },
+      "contractLanguage": {
+        "precision": 0.7777777777777778,
+        "recall": 0.7777777777777778,
+        "f1": 0.7777777777777778,
+        "support": 9
+      },
+      "delivery": {
+        "precision": 0.8636363636363636,
+        "recall": 0.672566371681416,
+        "f1": 0.7562189054726368,
+        "support": 113
+      },
+      "description": {
+        "precision": 0.8333333333333334,
+        "recall": 0.5555555555555556,
+        "f1": 0.6666666666666666,
+        "support": 9
+      },
+      "disposal": {
+        "precision": 1.0,
+        "recall": 0.7142857142857143,
+        "f1": 0.8333333333333334,
+        "support": 7
+      },
+      "intellectualProperty": {
+        "precision": 0.5833333333333334,
+        "recall": 0.875,
+        "f1": 0.7,
+        "support": 8
+      },
+      "liability": {
+        "precision": 0.8571428571428571,
+        "recall": 0.9,
+        "f1": 0.8780487804878049,
+        "support": 40
+      },
+      "payment": {
+        "precision": 0.8888888888888888,
+        "recall": 0.918918918918919,
+        "f1": 0.9036544850498339,
+        "support": 148
+      },
+      "personalData": {
+        "precision": 0.36363636363636365,
+        "recall": 0.36363636363636365,
+        "f1": 0.36363636363636365,
+        "support": 11
+      },
+      "placeOfJurisdiction": {
+        "precision": 0.9,
+        "recall": 0.9,
+        "f1": 0.9,
+        "support": 10
+      },
+      "prices": {
+        "precision": 0.76,
+        "recall": 0.7916666666666666,
+        "f1": 0.7755102040816326,
+        "support": 24
+      },
+      "retentionOfTitle": {
+        "precision": 0.96,
+        "recall": 0.9230769230769231,
+        "f1": 0.9411764705882353,
+        "support": 26
+      },
+      "severability": {
+        "precision": 0.875,
+        "recall": 1.0,
+        "f1": 0.9333333333333333,
+        "support": 7
+      },
+      "textStorage": {
+        "precision": 0.8181818181818182,
+        "recall": 0.9,
+        "f1": 0.8571428571428571,
+        "support": 10
+      },
+      "warranty": {
+        "precision": 0.8656716417910447,
+        "recall": 0.8656716417910447,
+        "f1": 0.8656716417910447,
+        "support": 67
+      },
+      "withdrawal": {
+        "precision": 0.9565217391304348,
+        "recall": 0.9361702127659575,
+        "f1": 0.946236559139785,
+        "support": 94
+      }
+    },
+    "exact_text_leak_rate": 0.04432855280312908
+  },
+  "runtime_seconds": 167.1,
+  "env": {
+    "python": "3.12.14",
+    "sklearn": "1.10.0",
+    "cpu": "Intel64 Family 6 Model 186 Stepping 3, GenuineIntel"
+  },
+  "seed": 42,
+  "cleaning": "clean.clean_corpus without step 5 (6 steps)"
+}

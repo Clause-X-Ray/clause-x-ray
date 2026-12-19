@@ -156,6 +156,136 @@ def test_fix_subtopics():
     assert math.isnan(clean.fix_subtopics(float("nan")))
 
 
+def corpus(rows: list[dict]) -> pd.DataFrame:
+    """A small frame shaped like ``attach_splits(data.load())``; rows override defaults."""
+    base = {
+        "contract": 1,
+        "title": "Titel",
+        "subtopics": float("nan"),
+        "topics": "payment",
+        "void": 0.0,
+        "is_test": False,
+    }
+    df = pd.DataFrame([base | {"id": i + 1} | r for i, r in enumerate(rows)])
+    df["topic_list"] = df["topics"].str.split(",")
+    df["label"] = df["topic_list"].str[0]
+    df["input_text"] = (df["title"].fillna("") + "\n" + df["text"]).str.strip()
+    return df
+
+
+def test_clean_corpus_needs_split():
+    raw = corpus([{"text": "Zahlung per Rechnung."}]).drop(columns="is_test")
+    with pytest.raises(ValueError, match="attach_splits"):
+        clean.clean_corpus(raw)
+
+
+def test_clean_corpus_fixes_subtopics_without_mutating_input():
+    raw = corpus(
+        [
+            {"text": "Zahlung per Rechnung.", "subtopics": "payment:mtehods"},
+            {"text": "Widerruf binnen 14 Tagen.", "subtopics": "withrdrawal:effects"},
+            {"text": "Lieferung in 3 Tagen."},
+        ]
+    )
+    before = raw.copy()
+    out = clean.clean_corpus(raw)
+    assert out["subtopics"].iloc[0] == "payment:methods"
+    assert out["subtopics"].iloc[1] == "withdrawal:effects"
+    assert pd.isna(out["subtopics"].iloc[2])
+    pd.testing.assert_frame_equal(raw, before)  # input left untouched
+
+
+def test_clean_corpus_drops_broken_rows():
+    raw = corpus(
+        [
+            {"text": "Zahlung per Rechnung."},
+            {"text": "#NAME?"},
+            {"text": "\n"},
+            {"text": "withdrawal:effects"},
+        ]
+    )
+    out = clean.clean_corpus(raw)
+    assert out["id"].tolist() == [1]
+    assert out.index.tolist() == [0]  # original index kept for traceability
+
+
+def test_clean_corpus_blanks_label_titles_and_rebuilds_input():
+    raw = corpus([{"title": "payment:methods", "text": "Zahlung per   Rechnung."}])
+    out = clean.clean_corpus(raw)
+    assert pd.isna(out["title"].iloc[0])
+    # input_text no longer contains the label and uses the cleaned text
+    assert out["input_text"].iloc[0] == "Zahlung per Rechnung."
+
+
+def test_clean_corpus_repairs_text_and_title():
+    raw = corpus([{"title": "1.1?Zahlung", "text": "Bitte zuru?ck\tsenden."}])
+    out = clean.clean_corpus(raw)
+    assert out["title"].iloc[0] == "1.1 Zahlung"
+    assert out["text"].iloc[0] == clean.clean_text("Bitte zuru?ck\tsenden.")
+    assert "?" not in out["text"].iloc[0]
+
+
+def test_clean_corpus_merges_within_contract_duplicates():
+    raw = corpus(
+        [
+            {"text": "Die Lieferung erfolgt in 3 Tagen.", "topics": "delivery"},
+            {"text": "Die Lieferung  erfolgt in 3 Tagen.", "topics": "warranty"},
+            # same text in another contract: a template copy, not merged
+            {"contract": 2, "text": "Die Lieferung erfolgt in 3 Tagen.", "topics": "delivery"},
+        ]
+    )
+    out = clean.clean_corpus(raw)
+    assert len(out) == 2
+    first = out.iloc[0]
+    assert first["topic_list"] == ["delivery", "warranty"]
+    assert first["label"] == "delivery"
+    assert first["merged_ids"] == [1, 2]
+
+
+VOUCHER = "Gutscheine sind übertragbar."
+
+
+def test_clean_corpus_majority_vote_only_touches_dev_rows():
+    raw = corpus(
+        [
+            {"contract": 1, "text": VOUCHER, "topics": "payment"},
+            {"contract": 2, "text": VOUCHER, "topics": "payment"},
+            {"contract": 3, "text": VOUCHER, "topics": "conclusionOfContract"},
+            # contracts 4 and 5 are test: they must not vote, and must not change
+            {"contract": 4, "text": VOUCHER, "topics": "conclusionOfContract", "is_test": True},
+            {"contract": 5, "text": VOUCHER, "topics": "conclusionOfContract", "is_test": True},
+        ]
+    )
+    out = clean.clean_corpus(raw)
+    assert out["label"].tolist() == [
+        "payment",
+        "payment",
+        "payment",  # dev row relabelled by the dev majority (2 vs 1)
+        "conclusionOfContract",
+        "conclusionOfContract",
+    ]
+    # the wrong topic is replaced, not kept as a second topic
+    assert out["topics"].iloc[2] == "payment"
+
+
+def test_clean_corpus_majority_vote_keeps_ties():
+    raw = corpus(
+        [
+            {"contract": 1, "text": VOUCHER, "topics": "payment"},
+            {"contract": 2, "text": VOUCHER, "topics": "prices"},
+        ]
+    )
+    out = clean.clean_corpus(raw)
+    assert out["label"].tolist() == ["payment", "prices"]
+
+
+def test_clean_corpus_masks_entities_in_model_input():
+    raw = corpus([{"title": "<<NAME>> GmbH", "text": "Kontakt: hello@example.com"}])
+    out = clean.clean_corpus(raw)
+    assert out["text"].iloc[0] == "Kontakt: [EMAIL]"
+    assert out["input_text"].iloc[0] == "[NAME] GmbH\nKontakt: [EMAIL]"
+
+
 @pytest.fixture
 def dup_df() -> pd.DataFrame:
     return pd.DataFrame(
@@ -325,3 +455,15 @@ def test_clean_text_on_real_data_only_changes_whitespace_and_known_repairs():
     texts = pd.read_csv(DEFAULT_CSV, encoding="utf-8")["text"]
     for s in texts:
         assert _skeleton(clean.clean_text(s)) == _skeleton(s)
+
+
+def test_clean_corpus_can_skip_majority_vote():
+    raw = corpus(
+        [
+            {"contract": 1, "text": VOUCHER, "topics": "payment"},
+            {"contract": 2, "text": VOUCHER, "topics": "payment"},
+            {"contract": 3, "text": VOUCHER, "topics": "conclusionOfContract"},
+        ]
+    )
+    out = clean.clean_corpus(raw, majority_vote=False)
+    assert out["label"].tolist() == ["payment", "payment", "conclusionOfContract"]
