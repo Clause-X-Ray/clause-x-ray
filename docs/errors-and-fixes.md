@@ -20,6 +20,14 @@ Newest entries on top. Copy the template below for each new entry.
 
 <!-- Entries go below this line -->
 
+### 2026-12-19: gbert tokenizer failed to load on Colab (transformers 5)
+
+- **Area:** training
+- **Symptom:** notebook 03 on Colab, `AutoTokenizer.from_pretrained("deepset/gbert-base")`: `ValueError: Couldn't instantiate the backend tokenizer ... You need to have sentencepiece or tiktoken installed to convert a slow tokenizer to a fast one.`
+- **Cause:** both deepset checkpoints (2020) ship only `vocab.txt`, and their `tokenizer_config.json` names no tokenizer class; gbert's `config.json` also has no `model_type`. transformers 4 guessed both from the model name; transformers 5, which Colab ships, does not, and falls back to a generic converter. Loading the model would have failed for the same reason.
+- **Fix:** `finetune.load_config` infers `model_type` from `architectures` when it is missing (`BertForMaskedLM` -> `bert`); the tokenizer and model are loaded with that config. Verified locally with transformers 5.27 on both models, including one training epoch of gbert.
+- **Lesson:** test with the library version of the runtime that will run the code (Colab), not only with a tiny test model.
+
 ### 2026-12-19: Drive sync defaulted to whichever account is mounted at G:
 
 - **Area:** setup
