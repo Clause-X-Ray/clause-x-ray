@@ -44,10 +44,26 @@ Newest entries on top. Copy the template below for each new entry.
 - **Fix:** `ignore_mismatched_sizes=True` in `from_pretrained`: a wrong-sized head is replaced by a fresh one.
 - **Lesson:** smoke-test model-agnostic code with an odd checkpoint, not only the intended one.
 
+### 2026-12-19: Held-out test score partly measures memorized templates
+
+- **Area:** evaluation
+- **Symptom:** notebook 01 (section 7) found that 150 of 773 test clauses (19.4%) have a near-copy (cosine similarity >= 0.9 on the dedup key) in the dev contracts, although the split keeps every contract on one side.
+- **Cause:** shops copy the same legal templates, so different contracts contain almost the same clause. A contract split cannot prevent this. The model gets these clauses right partly by recognizing text it was trained on, which inflates the test score.
+- **Fix:** `evaluate.near_duplicate_mask` (same definition as the notebook, tested in `tests/test_evaluate.py`) marks test clauses with a near-copy in dev. `run_baseline` scores the same final model's predictions a second time without them (`held_out_test_no_near_dups` in the reports, CLI summary, notebook 02). On cleaned data 150 of 767 test clauses are left out; held-out macro-F1 drops from 78.6% to 75.4% and accuracy from 82.1% to 79.7%.
+- **Lesson:** a group split (by contract, by document) is necessary but not sufficient when documents share boilerplate. Measure cross-split near-duplicates and report the score with and without them; compare models on both numbers.
+
+### 2026-12-19: Macro-F1 counted a topic with no test clauses as F1 = 0
+
+- **Area:** evaluation
+- **Symptom:** held-out test macro-F1 was 75.0%, but the per-topic table showed `changes` as n/a: it has no clause in the 17 test contracts. Averaged over the other 21 topics the score was 78.6%.
+- **Cause:** `classification_metrics` averaged F1 over all 22 corpus labels. scikit-learn scores a label without support as F1 = 0 (with `zero_division=0`), so a topic that is simply absent from the test set pulled macro-F1 down by ~3.6 pts without saying anything about the model. A workaround column ("Macro-F1 topics present") in notebook 02 hid the problem instead of fixing it.
+- **Fix:** `classification_metrics` now averages macro-F1 only over labels with support > 0 in the evaluated rows, records the excluded labels in `macro_f1_excluded_labels` and logs a warning naming them. Per-label scores still cover every label. The same rule applies to each CV fold's macro-F1. The workaround column is removed; there is one definition.
+- **Lesson:** with a fixed label list, check which labels have zero support in each evaluation set before averaging. Name excluded labels next to the score so numbers on different subsets stay comparable.
+
 ### 2026-12-19: Cleaning raised CV scores but not the held-out score
 
 - **Area:** evaluation
-- **Symptom:** after cleaning, contract-split CV macro-F1 rose from 79.9% to 81.9%, but held-out test macro-F1 stayed at 75.0%.
+- **Symptom:** after cleaning, contract-split CV macro-F1 rose from 79.9% to 81.9%, but held-out test macro-F1 stayed at 75.0% (all-22-topics definition at the time; 78.6% with topics present only, see the entry above).
 - **Cause:** an ablation (`baseline --no-vote`, notebook 02) shows the text fixes are neutral (+0.2 pts CV) and the CV gain comes from the majority vote (step 5). It relabels dev rows so that copies of a clause agree; a validation row then agrees with its copy in the training folds, so CV partly measures label consistency. Test labels are never relabelled, so the test score is unaffected.
 - **Fix:** none needed in the code (the effect is documented in `clean_corpus`). Held-out test is the headline number; CV only compares models trained on the same cleaned data.
 - **Lesson:** any cleaning that uses labels can make CV look better than the model is. Always check the effect on an untouched test set, and run an ablation when a gain is surprisingly large.
