@@ -1,4 +1,4 @@
-"""Command line entry point: ``clause-xray [-v|-q] download | split | baseline | collect | collect-filter``.
+"""Command line entry point: ``clause-xray [-v|-q] download | split | baseline | collect | ...``.
 
 Each subcommand is one step of milestone 1, in this order:
     uv run clause-xray download   # fetch + checksum the AGB-DE CSV (cached afterwards)
@@ -13,6 +13,10 @@ notebook 02 shows all three side by side.
 ``clause_xray.collect``); it writes only to data/collected/ (gitignored). ``collect-filter``
 then marks which collected clauses are usable for training (``collect/filter.py``) and writes
 ``data/collected/clauses_filtered.csv`` with a ``drop_reason`` per clause.
+``collect-reextract`` re-splits the saved pages after a splitter fix (no network).
+
+``build-merged`` joins cleaned AGB-DE and the filtered collected clauses into one dataset in
+data/merged/ (gitignored), see ``clause_xray.merged``.
 
 Progress goes to the terminal via logging; a full DEBUG log of every run is written to logs/.
 """
@@ -119,6 +123,21 @@ def cmd_collect(args: argparse.Namespace) -> int:
         min_interval=max(1.0, args.min_interval),
     )
     pipeline.log_report(docs, clauses)
+    return 0
+
+
+def cmd_collect_reextract(args: argparse.Namespace) -> int:
+    from clause_xray.collect import pipeline
+
+    docs, clauses = pipeline.reextract(args.dir or pipeline.DEFAULT_OUT)
+    pipeline.log_report(docs, clauses)
+    return 0
+
+
+def cmd_build_merged(args: argparse.Namespace) -> int:
+    from clause_xray import merged
+
+    merged.build(collected_dir=args.collected, out_dir=args.out)
     return 0
 
 
@@ -245,6 +264,33 @@ def main(argv: list[str] | None = None) -> int:
         help="collected folder (default data/collected)",
     )
     cf.set_defaults(func=cmd_collect_filter)
+
+    cr = sub.add_parser(
+        "collect-reextract",
+        help="re-split the saved AGB pages in data/collected/ (no network)",
+    )
+    cr.add_argument(
+        "--dir",
+        type=Path,
+        default=None,
+        help="collected folder (default data/collected)",
+    )
+    cr.set_defaults(func=cmd_collect_reextract)
+
+    bm = sub.add_parser(
+        "build-merged",
+        help="build the merged AGB-DE + collected dataset in data/merged/",
+    )
+    bm.add_argument(
+        "--collected",
+        type=Path,
+        default=None,
+        help="collected folder (default data/collected)",
+    )
+    bm.add_argument(
+        "--out", type=Path, default=None, help="output folder (default data/merged)"
+    )
+    bm.set_defaults(func=cmd_build_merged)
 
     args = p.parse_args(argv)
     log_path = setup_logging(
