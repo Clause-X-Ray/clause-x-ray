@@ -72,21 +72,31 @@ def cmd_baseline(args: argparse.Namespace) -> int:
         log.info("Variant %r: for comparison only, the model is not saved", variant)
     r = baseline_variant(variant, rerun=True)
 
-    # Final summary: the three numbers that matter, side by side.
-    log.info("Summary                      accuracy  macro-F1  text-leak")
+    # Final summary: the numbers that matter, side by side.
+    log.info("Summary                              clauses  accuracy  macro-F1  text-leak")
     for key, name in (
         ("random_split_cv", "random clause split (CV)"),
         ("contract_split_cv", "contract split (CV)"),
         ("held_out_test", "held-out test contracts"),
+        ("held_out_test_no_near_dups", "held-out test, no near-copies"),
     ):
         m = r[key]
         log.info(
-            "  %-26s %7.3f  %8.3f  %8.1f%%",
+            "  %-32s %7d  %8.3f  %8.3f  %8.1f%%",
             name,
+            m["n"],
             m["accuracy"],
             m["macro_f1"],
             100 * m["exact_text_leak_rate"],
         )
+    hn = r["held_out_test_no_near_dups"]
+    log.info(
+        "  (left out: %d test clauses (%.1f%%) with a near-copy in dev; macro-F1 skips "
+        "topics with no clause: %s)",
+        hn["excluded_rows"],
+        100 * hn["excluded_share"],
+        ", ".join(r["held_out_test"]["macro_f1_excluded_labels"]) or "none",
+    )
     return 0
 
 

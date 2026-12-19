@@ -16,6 +16,13 @@ The three evaluations:
    upstream repo does. The gap to (1) shows how much a random split overstates quality.
 3. Held-out test: train on all dev contracts once, score on the untouched test contracts.
    This is the number to compare later models on (fine-tuned encoders, LLM zero-shot).
+   It is reported twice: on all test clauses, and without the test clauses that have a
+   near-copy in the dev contracts (``held_out_test_no_near_dups``). Shops copy templates, so
+   ~19% of test clauses are near-copies of training clauses that the contract split cannot
+   separate; the second number shows how well the model does on text it has not seen.
+
+Macro-F1 everywhere averages only over topics present in the evaluated rows (see
+:func:`evaluate.classification_metrics`).
 """
 
 from __future__ import annotations
@@ -32,10 +39,14 @@ import pandas as pd
 import sklearn
 from sklearn.model_selection import StratifiedKFold
 
-from clause_xray.baseline import build_pipeline
 from clause_xray import clean, data, splits
+from clause_xray.baseline import build_pipeline
 from clause_xray.data import REPO_ROOT
-from clause_xray.evaluate import classification_metrics
+from clause_xray.evaluate import (
+    NEAR_DUP_SIMILARITY,
+    classification_metrics,
+    near_duplicate_mask,
+)
 from clause_xray.log import step
 
 log = logging.getLogger(__name__)
@@ -62,8 +73,9 @@ def _cross_validate(
     Scores are computed once on the pooled out-of-fold predictions (every dev clause is
     predicted exactly once, by a model that did not see it). Averaging per-fold macro-F1
     instead would be noisy: rare topics (e.g. ``changes``, 9 clauses) are missing from some
-    folds entirely, which makes their per-fold F1 undefined. Per-fold scores are still kept
-    to show the spread between folds.
+    folds entirely. Per-fold scores are still kept to show the spread between folds; each
+    fold's macro-F1 follows the same rule as the pooled one and averages only over the topics
+    present in that fold's validation rows, so a missing rare topic does not count as F1 = 0.
     """
     oof = np.empty(
         len(dev), dtype=object
@@ -75,7 +87,8 @@ def _cross_validate(
         t0 = time.perf_counter()
         model = build_pipeline(seed=seed).fit(dev["input_text"][tr], dev["label"][tr])
         oof[va] = model.predict(dev["input_text"][va])
-        m = classification_metrics(dev["label"][va], oof[va], labels)
+        # warn_excluded=False: rare topics missing from one fold are expected (DEBUG below).
+        m = classification_metrics(dev["label"][va], oof[va], labels, warn_excluded=False)
         fold_scores.append(m["macro_f1"])
         leak.append(_leak_rate(dev["input_text"][tr], dev["input_text"][va]))
         missing = sorted(set(labels) - set(dev["label"][va]))
@@ -93,7 +106,9 @@ def _cross_validate(
         if missing:
             # Expected for rare topics; it is why we pool predictions (see docstring).
             log.debug(
-                "  fold %d has no validation clauses for: %s", k + 1, ", ".join(missing)
+                "  fold %d has no validation clauses for (left out of its macro-F1): %s",
+                k + 1,
+                ", ".join(missing),
             )
     metrics = classification_metrics(dev["label"], oof, labels)
     metrics["fold_macro_f1"] = fold_scores
@@ -107,8 +122,9 @@ def run_baseline(df: pd.DataFrame, seed: int = 42, save_model: bool = True) -> d
 
     ``save_model=False`` skips writing the final model (used for the raw-data comparison run).
     """
-    # Score over every topic in the corpus, so a topic that is never predicted counts as F1=0
-    # in macro-F1 instead of silently disappearing.
+    # Per-label scores cover every topic in the corpus. Macro-F1 averages over the topics that
+    # occur in the evaluated rows: a topic that occurs but is never predicted still counts as
+    # F1 = 0, while a topic with no clause there (e.g. 'changes' in test) is left out.
     labels = sorted(df["label"].unique())
     dev = df[~df["is_test"]].reset_index(drop=True)
     test = df[df["is_test"]].reset_index(drop=True)
@@ -138,18 +154,42 @@ def run_baseline(df: pd.DataFrame, seed: int = 42, save_model: bool = True) -> d
 
     with step("Final fit on all dev contracts, evaluate on held-out test"):
         final = build_pipeline(seed=seed).fit(dev["input_text"], dev["label"])
-        held_out = classification_metrics(
-            test["label"], final.predict(test["input_text"]), labels
-        )
+        test_pred = final.predict(test["input_text"])
+        # Warns about topics without test clauses (left out of macro-F1; report shows n/a).
+        held_out = classification_metrics(test["label"], test_pred, labels)
         held_out["exact_text_leak_rate"] = _leak_rate(
             dev["input_text"], test["input_text"]
         )
-        missing = sorted(set(labels) - set(test["label"]))
-        if missing:
-            # A topic absent from test gets F1=0 there and drags macro-F1 down. Report shows n/a.
+
+    with step("Held-out test without near-copies of dev clauses"):
+        # Same model, same predictions, scored on a subset: no retraining. Compared on the
+        # clause text (not title + text): the question is whether the clause was copied.
+        near_dup = near_duplicate_mask(test["text"], dev["text"])
+        keep = ~near_dup
+        held_out_clean = classification_metrics(
+            test["label"][keep], test_pred[keep], labels
+        )
+        held_out_clean["exact_text_leak_rate"] = _leak_rate(
+            dev["input_text"], test["input_text"][keep]
+        )
+        held_out_clean["excluded_rows"] = int(near_dup.sum())
+        held_out_clean["excluded_share"] = float(near_dup.mean())
+        held_out_clean["near_dup_min_similarity"] = NEAR_DUP_SIMILARITY
+        log.info(
+            "  %d of %d test clauses (%.1f%%) have a near-copy in dev (similarity >= %.2f) "
+            "and are left out: acc %.3f -> %.3f, macro-F1 %.3f -> %.3f",
+            near_dup.sum(),
+            len(test),
+            100 * near_dup.mean(),
+            NEAR_DUP_SIMILARITY,
+            held_out["accuracy"],
+            held_out_clean["accuracy"],
+            held_out["macro_f1"],
+            held_out_clean["macro_f1"],
+        )
+        if near_dup.mean() > 0.3:
             log.warning(
-                "Held-out test has no clauses for %s; their test F1 is n/a",
-                ", ".join(missing),
+                "Over 30% of test clauses are near-copies of dev clauses; the split may be leaky"
             )
     elapsed = time.perf_counter() - t0
 
@@ -183,6 +223,7 @@ def run_baseline(df: pd.DataFrame, seed: int = 42, save_model: bool = True) -> d
         "random_split_cv": random_cv,
         "contract_split_cv": contract_cv,
         "held_out_test": held_out,
+        "held_out_test_no_near_dups": held_out_clean,
         "runtime_seconds": round(elapsed, 1),
         "env": {
             "python": platform.python_version(),
@@ -196,7 +237,14 @@ def run_baseline(df: pd.DataFrame, seed: int = 42, save_model: bool = True) -> d
 def _md_report(r: dict) -> str:
     """Render the result dict as a Markdown report for humans (the JSON is for code)."""
     rc, cc, ho = r["random_split_cv"], r["contract_split_cv"], r["held_out_test"]
+    hn = r["held_out_test_no_near_dups"]
     d = r["data"]
+
+    def excluded_note(m: dict) -> str:
+        # Name the topics left out of macro-F1, so a reader knows what the average covers.
+        ex = m.get("macro_f1_excluded_labels") or []
+        return ", ".join(f"`{t}`" for t in ex) if ex else "none"
+
     lines = [
         "# Baseline: TF-IDF + logistic regression",
         "",
@@ -216,28 +264,54 @@ def _md_report(r: dict) -> str:
             "Same model, same dev data, 5-fold cross-validation; only the way folds are built differs. "
             "Scores are computed on pooled out-of-fold predictions. "
             '"Exact-text leak" is the share of validation clauses whose text appears word for word '
-            "in the training folds."
+            "in the training folds. "
+            "Macro-F1 averages over the topics that have at least one clause in the evaluated rows "
+            "(in each fold for the fold std); a topic with no clause there would count as F1 = 0 "
+            "without saying anything about the model."
         ),
         "",
-        "| Evaluation | Accuracy | Macro-F1 | Fold macro-F1 std | Exact-text leak |",
-        "|---|---|---|---|---|",
-        f"| Random clause split (CV) | {rc['accuracy']:.3f} | {rc['macro_f1']:.3f} | {rc['fold_macro_f1_std']:.3f} | {rc['exact_text_leak_rate']:.1%} |",
-        f"| Contract split (CV) | {cc['accuracy']:.3f} | {cc['macro_f1']:.3f} | {cc['fold_macro_f1_std']:.3f} | {cc['exact_text_leak_rate']:.1%} |",
-        f"| Contract split (held-out test) | {ho['accuracy']:.3f} | {ho['macro_f1']:.3f} | | {ho['exact_text_leak_rate']:.1%} |",
+        "| Evaluation | Clauses | Accuracy | Macro-F1 | Fold macro-F1 std | Exact-text leak |",
+        "|---|---|---|---|---|---|",
+        f"| Random clause split (CV) | {rc['n']} | {rc['accuracy']:.3f} | {rc['macro_f1']:.3f} | {rc['fold_macro_f1_std']:.3f} | {rc['exact_text_leak_rate']:.1%} |",
+        f"| Contract split (CV) | {cc['n']} | {cc['accuracy']:.3f} | {cc['macro_f1']:.3f} | {cc['fold_macro_f1_std']:.3f} | {cc['exact_text_leak_rate']:.1%} |",
+        f"| Contract split (held-out test) | {ho['n']} | {ho['accuracy']:.3f} | {ho['macro_f1']:.3f} | | {ho['exact_text_leak_rate']:.1%} |",
+        f"| Held-out test without near-copies of dev | {hn['n']} | {hn['accuracy']:.3f} | {hn['macro_f1']:.3f} | | {hn['exact_text_leak_rate']:.1%} |",
+        "",
+        (f"Topics left out of held-out macro-F1 (no test clause): {excluded_note(ho)}. "
+        f"Without near-copies: {excluded_note(hn)}."),
+        "",
+        "## Held-out test without near-copies of training clauses",
+        "",
+        (
+            "Shops copy legal templates, so some test clauses have a near-copy in the dev "
+            "(training) contracts even though no contract is on both sides. "
+            f"{hn['excluded_rows']} of {ho['n']} test clauses ({hn['excluded_share']:.1%}) have one "
+            f"(cosine similarity >= {hn['near_dup_min_similarity']} of character 3-5-gram TF-IDF "
+            "on `clean.dedup_key(text)`, the definition of notebook 01 section 7). "
+            "The second held-out row scores the same model's predictions without them: "
+            "the gap to the first row is the part of the test score that comes from "
+            "recognizing copied templates."
+        ),
         "",
         "## Per-topic F1 (contract split)",
         "",
         "Sorted by support in the dev set.",
         "",
-        "| Topic | Support (dev) | F1 (CV) | Precision (CV) | Recall (CV) | F1 (test) | Support (test) | F1 random split (CV) |",
-        "|---|---|---|---|---|---|---|---|",
+        ("| Topic | Support (dev) | F1 (CV) | Precision (CV) | Recall (CV) | F1 (test) | Support (test) "
+        "| F1 (test, no near-copies) | Support (test, no near-copies) | F1 random split (CV) |"),
+        "|---|---|---|---|---|---|---|---|---|---|",
     ]
+
+    def f1_or_na(m: dict) -> str:
+        # No support: F1 is undefined there (and left out of macro-F1), so show n/a, not 0.
+        return f"{m['f1']:.2f}" if m["support"] else "n/a"
+
     for lab, m in sorted(cc["per_label"].items(), key=lambda kv: -kv[1]["support"]):
-        t = ho["per_label"][lab]
-        test_f1 = f"{t['f1']:.2f}" if t["support"] else "n/a"
+        t, tn = ho["per_label"][lab], hn["per_label"][lab]
         lines.append(
             f"| {lab} | {m['support']} | {m['f1']:.2f} | {m['precision']:.2f} | {m['recall']:.2f} "
-            f"| {test_f1} | {t['support']} | {rc['per_label'][lab]['f1']:.2f} |"
+            f"| {f1_or_na(t)} | {t['support']} | {f1_or_na(tn)} | {tn['support']} "
+            f"| {rc['per_label'][lab]['f1']:.2f} |"
         )
     lines += [
         "",
@@ -279,6 +353,10 @@ def baseline_variant(variant: str, rerun: bool = False) -> dict:
     saved results); otherwise, or with ``rerun=True``, trains and evaluates the baseline
     (a few minutes on the laptop CPU) and writes the JSON and Markdown reports.
 
+    A saved report from an older version of the code (without every evaluation in
+    :data:`_EVALS` or without the current macro-F1 rule) is not reused: it is retrained,
+    so tables never mix metric definitions.
+
     Only the cleaned run saves its model, so ``models/`` always holds the model trained
     on cleaned data. The data is attached to the split *before* cleaning because the
     label-noise step lets only dev rows vote.
@@ -288,8 +366,13 @@ def baseline_variant(variant: str, rerun: bool = False) -> dict:
     name = REPORT_NAMES[variant]
     path = REPORTS_DIR / f"{name}.json"
     if path.exists() and not rerun:
-        log.info("Loading saved %s results from %s", variant, path)
-        return load_report(name)
+        saved = load_report(name)
+        if _is_current(saved):
+            log.info("Loading saved %s results from %s", variant, path)
+            return saved
+        log.warning(
+            "Saved %s results in %s use an older metric format; retraining", variant, path
+        )
 
     log.info("Running the baseline on %s data (writes %s)", variant, path)
     with step("Load data and split"):
@@ -312,20 +395,19 @@ _EVALS = {
     "random_split_cv": "Random clause split (CV)",
     "contract_split_cv": "Contract split (CV)",
     "held_out_test": "Held-out test contracts",
+    "held_out_test_no_near_dups": "Held-out test, without near-copies of dev",
 }
+
+
+def _is_current(r: dict) -> bool:
+    # Reports written before the macro-F1 rule (topics present only) lack
+    # 'macro_f1_excluded_labels'; reports before the near-copy evaluation lack its key.
+    return all(k in r and "macro_f1_excluded_labels" in r[k] for k in _EVALS)
 
 
 def load_report(name: str) -> dict:
     """Read ``reports/<name>.json`` as written by :func:`write_reports`."""
     return json.loads((REPORTS_DIR / f"{name}.json").read_text(encoding="utf-8"))
-
-
-def _macro_f1_present(per_label: dict) -> float:
-    # Macro-F1 over topics that have at least one clause in the evaluated rows. A topic
-    # with no support scores F1 = 0 by convention and drags the plain macro-F1 down
-    # without saying anything about the model ('changes' has no test clause).
-    f1s = [v["f1"] for v in per_label.values() if v["support"] > 0]
-    return float(np.mean(f1s))
 
 
 def cleaning_comparison(
@@ -334,8 +416,9 @@ def cleaning_comparison(
     """Compare two baseline reports (raw data vs cleaned data).
 
     Returns ``(summary, per_topic)``:
-    - ``summary``: one row per evaluation, with clauses, accuracy, macro-F1 (all topics
-      and topics present) for raw and cleaned, and the change. Scores in %.
+    - ``summary``: one row per evaluation, with clauses, accuracy and macro-F1 for raw and
+      cleaned, and the change. Scores in %. Macro-F1 is the report's own (topics present
+      in the evaluated rows only, see :func:`evaluate.classification_metrics`).
     - ``per_topic``: held-out test F1 per topic for raw and cleaned, the change and the
       test support, sorted by change (biggest gain first).
     """
@@ -353,9 +436,6 @@ def cleaning_comparison(
                 "Macro-F1 raw (%)": 100 * a["macro_f1"],
                 "Macro-F1 cleaned (%)": 100 * b["macro_f1"],
                 "Macro-F1 change (pts)": 100 * (b["macro_f1"] - a["macro_f1"]),
-                "Macro-F1 topics present, raw (%)": 100 * _macro_f1_present(a["per_label"]),
-                "Macro-F1 topics present, cleaned (%)": 100
-                * _macro_f1_present(b["per_label"]),
             }
         )
     summary = pd.DataFrame(rows).set_index("Evaluation")
