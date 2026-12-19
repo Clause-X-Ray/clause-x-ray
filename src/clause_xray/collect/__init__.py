@@ -12,6 +12,7 @@ Modules, in pipeline order:
 - :mod:`extract`  - HTML to text, "is this a German AGB?", split into clauses (pure).
 - :mod:`dedup`    - template clusters across documents, overlap with AGB-DE test clauses.
 - :mod:`pipeline` - runs the above over ``sources.csv`` and writes ``data/collected/``.
+- :mod:`filter`   - which collected clauses are usable for training (test leaks, fragments, copies).
 
 Collected texts are third-party content: they stay in ``data/collected/`` (gitignored).
 """
