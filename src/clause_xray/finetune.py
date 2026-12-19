@@ -215,6 +215,21 @@ def _seed_everything(seed: int) -> None:
     torch.cuda.manual_seed_all(seed)
 
 
+def quiet_hf() -> None:
+    """Silence transformers and huggingface_hub: load reports, download and loading bars.
+
+    The notebook output should be training progress only. The load report (pretraining
+    heads "UNEXPECTED", new classifier "MISSING") is the same expected text for every run.
+    Errors still show. Called by the loading functions, so it also covers notebook use.
+    """
+    import huggingface_hub
+    import transformers
+
+    transformers.logging.set_verbosity_error()
+    transformers.logging.disable_progress_bar()
+    huggingface_hub.utils.disable_progress_bars()
+
+
 def load_config(model_name: str):
     """``AutoConfig`` for ``model_name``, also for old checkpoints without ``model_type``.
 
@@ -226,6 +241,7 @@ def load_config(model_name: str):
     from transformers import AutoConfig
     from transformers.models.auto.configuration_auto import CONFIG_MAPPING_NAMES
 
+    quiet_hf()
     try:
         return AutoConfig.from_pretrained(model_name)
     except ValueError as e:
@@ -246,7 +262,8 @@ def load_config(model_name: str):
     if not candidates:
         raise ValueError(f"{model_name}: config.json has no model_type and {arch!r} is unknown")
     model_type = max(candidates, key=len)
-    log.warning(
+    # Expected for gbert and handled, so DEBUG: the notebook output stays training progress.
+    log.debug(
         "%s: config.json has no model_type, using %r (from %s)", model_name, model_type, arch
     )
     raw.pop("architectures", None)
@@ -408,6 +425,8 @@ def train_seed(
     ]
     opt = torch.optim.AdamW(params, lr=cfg.learning_rate)
     steps_per_epoch = math.ceil(len(train_enc) / cfg.batch_size)
+    # Progress line every ~20% of an epoch: enough to see it is moving, not a wall of text.
+    report_every = max(1, steps_per_epoch // 5)
     total_steps = steps_per_epoch * cfg.epochs
     sched = get_linear_schedule_with_warmup(opt, int(cfg.warmup_ratio * total_steps), total_steps)
     amp = cfg.mixed_precision and device.type == "cuda"
@@ -452,9 +471,14 @@ def train_seed(
             scaler.update()
             sched.step()
             losses.append(loss.item())
-            if (step_i + 1) % 50 == 0:
-                log.debug("  epoch %d step %d/%d loss %.4f", epoch + 1, step_i + 1,
-                          steps_per_epoch, np.mean(losses[-50:]))
+            if (step_i + 1) % report_every == 0 and step_i + 1 < steps_per_epoch:
+                elapsed = time.perf_counter() - t0
+                log.info(
+                    "    epoch %d  %3.0f%%  step %d/%d  loss %.4f  (%.0fs, ~%.0fs left)",
+                    epoch + 1, 100 * (step_i + 1) / steps_per_epoch, step_i + 1,
+                    steps_per_epoch, np.mean(losses[-report_every:]), elapsed,
+                    elapsed / (step_i + 1) * (steps_per_epoch - step_i - 1),
+                )
 
         val_pred = np.array(labels)[_predict_proba(model, val_enc, tok, cfg, device).argmax(1)]
         # Val macro-F1 over the topics present in the val fold: a topic without val clauses
