@@ -20,6 +20,30 @@ Newest entries on top. Copy the template below for each new entry.
 
 <!-- Entries go below this line -->
 
+### 2026-12-19: gbert tokenizer failed to load on Colab (transformers 5)
+
+- **Area:** training
+- **Symptom:** notebook 03 on Colab, `AutoTokenizer.from_pretrained("deepset/gbert-base")`: `ValueError: Couldn't instantiate the backend tokenizer ... You need to have sentencepiece or tiktoken installed to convert a slow tokenizer to a fast one.`
+- **Cause:** both deepset checkpoints (2020) ship only `vocab.txt`, and their `tokenizer_config.json` names no tokenizer class; gbert's `config.json` also has no `model_type`. transformers 4 guessed both from the model name; transformers 5, which Colab ships, does not, and falls back to a generic converter. Loading the model would have failed for the same reason.
+- **Fix:** `finetune.load_config` infers `model_type` from `architectures` when it is missing (`BertForMaskedLM` -> `bert`); the tokenizer and model are loaded with that config. Verified locally with transformers 5.27 on both models, including one training epoch of gbert.
+- **Lesson:** test with the library version of the runtime that will run the code (Colab), not only with a tiny test model.
+
+### 2026-12-19: Drive sync defaulted to whichever account is mounted at G:
+
+- **Area:** setup
+- **Symptom:** `scripts/sync_to_drive.py` and `finetune.default_runs_dir` defaulted to `G:/My Drive/clause-x-ray`. On the laptop, G: is a different Google account than the one Colab should use; a plain sync would have written the project there.
+- **Cause:** Drive for desktop can mount several accounts, each at its own drive letter; a hard-coded letter says nothing about which account it is.
+- **Fix:** no default. Both read `CLAUSE_XRAY_DRIVE_ROOT` (the project folder in the intended account's Drive); the sync exits with a message if it is not set.
+- **Lesson:** never hard-code a path into a synced cloud folder; make the user name it once.
+
+### 2026-12-19: Fine-tuning failed on a checkpoint that already has a classification head
+
+- **Area:** training
+- **Symptom:** smoke test of `finetune.train_seed` with `hf-internal-testing/tiny-random-bert`: `RuntimeError: You set ignore_mismatched_sizes to False ... classifier.weight MISMATCH ckpt: torch.Size([2, 32]) vs model: torch.Size([22, 32])`.
+- **Cause:** that checkpoint ships a 2-label head; transformers refuses to load it into a 22-label model. Plain pretrained encoders (gbert, gelectra) have no head and never hit this, but the notebook is meant to take any checkpoint.
+- **Fix:** `ignore_mismatched_sizes=True` in `from_pretrained`: a wrong-sized head is replaced by a fresh one.
+- **Lesson:** smoke-test model-agnostic code with an odd checkpoint, not only the intended one.
+
 ### 2026-12-19: Held-out test score partly measures memorized templates
 
 - **Area:** evaluation
