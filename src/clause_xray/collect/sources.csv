@@ -1,0 +1,128 @@
+company,domain,sector,how_found
+Zalando,www.zalando.de,fashion,own knowledge
+About You,www.aboutyou.de,fashion,own knowledge
+Bonprix,www.bonprix.de,fashion,own knowledge
+Armedangels,www.armedangels.com,fashion,own knowledge
+Hessnatur,www.hessnatur.com,fashion,own knowledge
+Snocks,snocks.com,fashion,own knowledge
+Waschbär,www.waschbaer.de,fashion,own knowledge
+MediaMarkt,www.mediamarkt.de,electronics,own knowledge
+Cyberport,www.cyberport.de,electronics,own knowledge
+notebooksbilliger.de,www.notebooksbilliger.de,electronics,own knowledge
+Alternate,www.alternate.de,electronics,own knowledge
+Conrad,www.conrad.de,electronics,own knowledge
+Mindfactory,www.mindfactory.de,electronics,own knowledge
+Reichelt,www.reichelt.de,electronics,own knowledge
+Rewe,www.rewe.de,groceries and delivery,own knowledge
+Flaschenpost,www.flaschenpost.de,groceries and delivery,own knowledge
+Knuspr,www.knuspr.de,groceries and delivery,own knowledge
+HelloFresh,www.hellofresh.de,groceries and delivery,own knowledge
+Lieferando,www.lieferando.de,groceries and delivery,own knowledge
+Mymuesli,www.mymuesli.com,groceries and delivery,own knowledge
+Koro,www.korodrogerie.de,groceries and delivery,own knowledge
+TUI,www.tui.com,travel,own knowledge
+Check24,www.check24.de,travel,own knowledge
+FTI,www.fti.de,travel,own knowledge
+Ab-in-den-Urlaub,www.ab-in-den-urlaub.de,travel,own knowledge
+Holidaycheck,www.holidaycheck.de,travel,own knowledge
+Deutsche Bahn,www.bahn.de,airlines and rail,own knowledge
+Eurowings,www.eurowings.com,airlines and rail,own knowledge
+Flixbus,www.flixbus.de,airlines and rail,own knowledge
+Condor,www.condor.com,airlines and rail,own knowledge
+Lufthansa,www.lufthansa.com,airlines and rail,own knowledge
+Telekom,www.telekom.de,telecoms,own knowledge
+Vodafone,www.vodafone.de,telecoms,own knowledge
+O2,www.o2online.de,telecoms,own knowledge
+1&1,www.1und1.de,telecoms,own knowledge
+Congstar,www.congstar.de,telecoms,own knowledge
+Fraenk,fraenk.de,telecoms,own knowledge
+E.ON,www.eon.de,energy,own knowledge
+Lichtblick,www.lichtblick.de,energy,own knowledge
+Tibber,tibber.com,energy,own knowledge
+Ostrom,www.ostrom.de,energy,own knowledge
+Polarstern,www.polarstern-energie.de,energy,own knowledge
+Naturstrom,www.naturstrom.de,energy,own knowledge
+HUK-Coburg,www.huk.de,insurance,own knowledge
+Getsafe,hellogetsafe.com,insurance,own knowledge
+Friday,www.friday.de,insurance,own knowledge
+Ergo,www.ergo.de,insurance,own knowledge
+DKB,www.dkb.de,banking,own knowledge
+ING Deutschland,www.ing.de,banking,own knowledge
+Comdirect,www.comdirect.de,banking,own knowledge
+N26,n26.com,banking,own knowledge
+Tomorrow Bank,www.tomorrow.one,banking,own knowledge
+Netflix,www.netflix.com,streaming and subscriptions,own knowledge
+DAZN,www.dazn.com,streaming and subscriptions,own knowledge
+waipu.tv,www.waipu.tv,streaming and subscriptions,own knowledge
+Joyn,www.joyn.de,streaming and subscriptions,own knowledge
+RTL+,plus.rtl.de,streaming and subscriptions,own knowledge
+Audible,www.audible.de,streaming and subscriptions,own knowledge
+Komoot,www.komoot.com,saas and apps,own knowledge
+Babbel,www.babbel.com,saas and apps,own knowledge
+Blinkist,www.blinkist.com,saas and apps,own knowledge
+IONOS,www.ionos.de,saas and apps,own knowledge
+Strato,www.strato.de,saas and apps,own knowledge
+Posteo,posteo.de,saas and apps,own knowledge
+Mailbox.org,mailbox.org,saas and apps,own knowledge
+GMX,www.gmx.net,saas and apps,own knowledge
+eBay,www.ebay.de,marketplaces,own knowledge
+Kleinanzeigen,www.kleinanzeigen.de,marketplaces,own knowledge
+reBuy,www.rebuy.de,marketplaces,own knowledge
+Momox,www.momox.de,marketplaces,own knowledge
+Avocadostore,www.avocadostore.de,marketplaces,own knowledge
+Otto,www.otto.de,marketplaces,own knowledge
+Home24,www.home24.de,furniture,own knowledge
+Westwing,www.westwing.de,furniture,own knowledge
+Porta,www.porta.de,furniture,own knowledge
+Höffner,www.hoeffner.de,furniture,own knowledge
+Emma Matratze,www.emma-matratze.de,furniture,own knowledge
+Bett1,www.bett1.de,furniture,own knowledge
+Douglas,www.douglas.de,cosmetics,own knowledge
+Flaconi,www.flaconi.de,cosmetics,own knowledge
+Rossmann,www.rossmann.de,cosmetics,own knowledge
+Niche Beauty,www.niche-beauty.com,cosmetics,own knowledge
+i+m Naturkosmetik,www.iundm.de,cosmetics,own knowledge
+Bergfreunde,www.bergfreunde.de,sports,own knowledge
+Globetrotter,www.globetrotter.de,sports,own knowledge
+Rose Bikes,www.rosebikes.de,sports,own knowledge
+Bike-Discount,www.bike-discount.de,sports,own knowledge
+Sportscheck,www.sportscheck.com,sports,own knowledge
+Fahrrad.de,www.fahrrad.de,sports,own knowledge
+Sofatutor,www.sofatutor.com,education,own knowledge
+Simpleclub,simpleclub.com,education,own knowledge
+Studienkreis,www.studienkreis.de,education,own knowledge
+Schülerhilfe,www.schuelerhilfe.de,education,own knowledge
+McFit,www.mcfit.com,gyms,own knowledge
+FitX,www.fitx.de,gyms,own knowledge
+Clever Fit,www.clever-fit.com,gyms,own knowledge
+Urban Sports Club,urbansportsclub.com,gyms,own knowledge
+John Reed,johnreed.fitness,gyms,own knowledge
+Share Now,www.share-now.com,car sharing,own knowledge
+Miles,miles-mobility.com,car sharing,own knowledge
+Cambio,www.cambio-carsharing.de,car sharing,own knowledge
+Stadtmobil,www.stadtmobil.de,car sharing,own knowledge
+Sixt,www.sixt.de,car sharing,own knowledge
+Tee Gschwendner,www.teegschwendner.de,small webshops,own knowledge
+Coffee Circle,www.coffeecircle.com,small webshops,own knowledge
+Ankerkraut,www.ankerkraut.de,small webshops,own knowledge
+Just Spices,www.justspices.de,small webshops,own knowledge
+Einhorn,einhorn.my,small webshops,own knowledge
+3Bears,www.3bears.de,small webshops,own knowledge
+Kapten & Son,www.kapten-son.com,small webshops,own knowledge
+Manufactum,www.manufactum.de,small webshops,own knowledge
+Memo,www.memo.de,small webshops,own knowledge
+Hawesko,www.hawesko.de,wine and drinks,own knowledge
+Vicampo,www.vicampo.de,wine and drinks,own knowledge
+Jacques' Wein-Depot,www.jacques.de,wine and drinks,own knowledge
+Zooplus,www.zooplus.de,pets,own knowledge
+Fressnapf,www.fressnapf.de,pets,own knowledge
+Shop Apotheke,www.shop-apotheke.com,pharmacy,own knowledge
+Medpex,www.medpex.de,pharmacy,own knowledge
+Cewe,www.cewe.de,photo and print,own knowledge
+Pixum,www.pixum.de,photo and print,own knowledge
+Myposter,www.myposter.de,photo and print,own knowledge
+Thalia,www.thalia.de,books,own knowledge
+Hugendubel,www.hugendubel.de,books,own knowledge
+Buecher.de,www.buecher.de,books,own knowledge
+Eventim,www.eventim.de,tickets,own knowledge
+Parship,www.parship.de,dating,own knowledge

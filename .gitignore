@@ -39,3 +39,9 @@ Thumbs.db
 # Secrets
 .env
 .env.*
+
+# Collected AGB texts and HTML (third-party content, never committed)
+data/collected/
+
+# Merged AGB-DE + collected dataset and its datasheet (built by `clause-xray build-merged`)
+data/merged/

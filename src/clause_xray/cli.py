@@ -1,4 +1,4 @@
-"""Command line entry point: ``clause-xray [-v|-q] download | split | baseline``.
+"""Command line entry point: ``clause-xray [-v|-q] download | split | baseline | collect | ...``.
 
 Each subcommand is one step of milestone 1, in this order:
     uv run clause-xray download   # fetch + checksum the AGB-DE CSV (cached afterwards)
@@ -9,6 +9,16 @@ Each subcommand is one step of milestone 1, in this order:
 vote) write ``reports/baseline_raw.*`` / ``reports/baseline_no_vote.*`` for comparison;
 notebook 02 shows all three side by side.
 
+``collect`` gathers public German AGB from company websites for later labelling (see
+``clause_xray.collect``); it writes only to data/collected/ (gitignored). ``collect-filter``
+then marks which collected clauses are usable for training (``collect/filter.py``) and writes
+``data/collected/clauses_filtered.csv`` with a ``drop_reason`` per clause.
+``collect-reextract`` re-splits the saved pages after a splitter fix; it never contacts a
+shop, but may download the public AGB-DE CSV for the overlap flags.
+
+``build-merged`` joins cleaned AGB-DE and the filtered collected clauses into one dataset in
+data/merged/ (gitignored), see ``clause_xray.merged``.
+
 Progress goes to the terminal via logging; a full DEBUG log of every run is written to logs/.
 """
 
@@ -18,6 +28,7 @@ import argparse
 import logging
 import sys
 import time
+from pathlib import Path
 
 from clause_xray import data, splits
 from clause_xray.log import setup_logging, step
@@ -100,6 +111,82 @@ def cmd_baseline(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_collect(args: argparse.Namespace) -> int:
+    # Imported here: the collector needs trafilatura (dependency group "collect").
+    from clause_xray.collect import pipeline
+
+    docs, clauses = pipeline.run(
+        limit=args.limit,
+        sources=args.sources or pipeline.DEFAULT_SOURCES,
+        out_dir=args.out or pipeline.DEFAULT_OUT,
+        refetch=args.refetch,
+        # Politeness rule: never faster than one request per second per host.
+        min_interval=max(1.0, args.min_interval),
+    )
+    pipeline.log_report(docs, clauses)
+    return 0
+
+
+def cmd_collect_reextract(args: argparse.Namespace) -> int:
+    """Re-split the saved AGB pages. Never contacts a shop (no HTTP client is created); it
+    may download the public AGB-DE CSV (data.download) to recompute the overlap flags."""
+    from clause_xray.collect import pipeline
+
+    docs, clauses = pipeline.reextract(args.dir or pipeline.DEFAULT_OUT)
+    pipeline.log_report(docs, clauses)
+    return 0
+
+
+def cmd_build_merged(args: argparse.Namespace) -> int:
+    from clause_xray import merged
+
+    merged.build(collected_dir=args.collected, out_dir=args.out)
+    return 0
+
+
+def cmd_collect_filter(args: argparse.Namespace) -> int:
+    import pandas as pd
+
+    from clause_xray import clean
+    from clause_xray.collect import filter as cfilter
+    from clause_xray.collect.pipeline import DEFAULT_OUT
+
+    folder = args.dir or DEFAULT_OUT
+    with step("Load collected clauses and AGB-DE test and dev texts"):
+        clauses = pd.read_csv(folder / "clauses.csv")
+        agb = clean.clean_corpus(
+            splits.attach_splits(data.load(data.download()), splits.load_splits())
+        )
+        test_texts = agb.loc[agb["is_test"], "text"].tolist()
+        dev = agb.loc[~agb["is_test"], ["text", "contract", "fold"]]
+    with step("Filter collected clauses"):
+        out = cfilter.filter_clauses(clauses, test_texts=test_texts, dev=dev)
+    path = folder / "clauses_filtered.csv"
+    out.to_csv(path, index=False)
+    kept = out[out["drop_reason"].isna()]
+    with pd.option_context("display.width", 200, "display.max_columns", 20):
+        log.info("Filter steps:\n%s", cfilter.step_table(out).to_string())
+        log.info(
+            "Clause length (words):\n%s",
+            cfilter.length_table(
+                {
+                    "AGB-DE": agb["text"],
+                    "Collected": out["text"],
+                    "Collected, kept": kept["text"],
+                }
+            ).to_string(),
+        )
+        docs = cfilter.document_table(out)
+        log.info(
+            "Documents with the lowest kept share:\n%s",
+            docs[["Clauses", "Kept", "Kept (%)", "Most common title (% of rows)"]]
+            .head(10)
+            .to_string(),
+        )
+    log.info("Wrote %s (%d rows, %d kept)", path, len(out), len(kept))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         prog="clause-xray",
@@ -144,6 +231,71 @@ def main(argv: list[str] | None = None) -> int:
         help="clean without the majority vote (writes reports/baseline_no_vote.*), an ablation",
     )
     b.set_defaults(func=cmd_baseline)
+
+    c = sub.add_parser("collect", help="collect public German AGB into data/collected/")
+    c.add_argument(
+        "--limit", type=int, default=50, help="stop after this many AGB (default 50)"
+    )
+    c.add_argument(
+        "--sources",
+        type=Path,
+        default=None,
+        help="seed CSV (default: the packaged sources.csv)",
+    )
+    c.add_argument(
+        "--out", type=Path, default=None, help="output folder (default data/collected)"
+    )
+    c.add_argument(
+        "--refetch",
+        action="store_true",
+        help="fetch again even if data/collected/<domain>/meta.json exists",
+    )
+    c.add_argument(
+        "--min-interval",
+        type=float,
+        default=2.0,
+        help="seconds between two requests to the same host (minimum 1.0)",
+    )
+    c.set_defaults(func=cmd_collect)
+
+    cf = sub.add_parser(
+        "collect-filter", help="mark which collected clauses are usable for training"
+    )
+    cf.add_argument(
+        "--dir",
+        type=Path,
+        default=None,
+        help="collected folder (default data/collected)",
+    )
+    cf.set_defaults(func=cmd_collect_filter)
+
+    cr = sub.add_parser(
+        "collect-reextract",
+        help="re-split the saved AGB pages in data/collected/ (never contacts shops; "
+        "may download the AGB-DE CSV)",
+    )
+    cr.add_argument(
+        "--dir",
+        type=Path,
+        default=None,
+        help="collected folder (default data/collected)",
+    )
+    cr.set_defaults(func=cmd_collect_reextract)
+
+    bm = sub.add_parser(
+        "build-merged",
+        help="build the merged AGB-DE + collected dataset in data/merged/",
+    )
+    bm.add_argument(
+        "--collected",
+        type=Path,
+        default=None,
+        help="collected folder (default data/collected)",
+    )
+    bm.add_argument(
+        "--out", type=Path, default=None, help="output folder (default data/merged)"
+    )
+    bm.set_defaults(func=cmd_build_merged)
 
     args = p.parse_args(argv)
     log_path = setup_logging(
