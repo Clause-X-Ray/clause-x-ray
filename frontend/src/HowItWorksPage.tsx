@@ -5,7 +5,8 @@ import { Title } from "@mantine/core";
 import type { ReactNode } from "react";
 
 import { BackLink } from "./DownloadPage";
-import { AGB_DE_URL, GITHUB_URL } from "./links";
+import { ContributeLink } from "./ExternalLinks";
+import { AGB_DE_URL, GITHUB_URL, WEBSITE_LABEL, WEBSITE_URL } from "./links";
 import { DISCLAIMER_FULL, PrivacyText, type Deployment } from "./privacy";
 
 interface Props {
@@ -120,6 +121,23 @@ export function HowItWorksPage({ onBack, onDownload, deployment, version }: Prop
           ) : null}
           Der Quellcode liegt auf <External href={GITHUB_URL}>GitHub</External>.
         </p>
+      </Section>
+
+      {/* The same links as in the footer, which keeps only version and disclaimer on phones. */}
+      <Section title="Mehr">
+        <ul>
+          <li>
+            <a className="cx-link-inline" href="#geplant">
+              Geplante Funktionen
+            </a>
+          </li>
+          <li>
+            Autor: <External href={WEBSITE_URL}>{WEBSITE_LABEL}</External>
+          </li>
+        </ul>
+        <div>
+          <ContributeLink />
+        </div>
       </Section>
     </div>
   );

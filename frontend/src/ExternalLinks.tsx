@@ -33,11 +33,12 @@ export function GitHubStarLink({ compact = false }: { compact?: boolean }) {
   );
 }
 
-/** Link to the contributing guide, same style as the star link. */
-export function ContributeLink() {
+/** Link to the contributing guide, same style as the star link; ``compact`` renders it as a
+ * text link (slim sticky footer). */
+export function ContributeLink({ compact = false }: { compact?: boolean }) {
   return (
     <a
-      className="cx-button"
+      className={compact ? "cx-link" : "cx-button"}
       href={CONTRIBUTING_URL}
       target="_blank"
       rel="noopener noreferrer"

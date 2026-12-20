@@ -96,15 +96,23 @@ export function App() {
   // goes into --cx-header-h, which styles.css uses for scroll-padding, the clauses'
   // scroll-margin and the top offset of the sticky overview and map, so nothing a jump or
   // a focus move lands on hides under the header.
+  // The footer is sticky too (bottom); its height is --cx-footer-h, for scroll-padding-bottom
+  // and the height of the sticky overview and map.
   const headerRef = useRef<HTMLElement>(null);
+  const footerRef = useRef<HTMLElement>(null);
   useEffect(() => {
-    const el = headerRef.current;
-    if (!el) return;
-    const set = () =>
-      document.documentElement.style.setProperty("--cx-header-h", `${el.offsetHeight}px`);
+    const header = headerRef.current;
+    const footer = footerRef.current;
+    if (!header || !footer) return;
+    const set = () => {
+      const root = document.documentElement.style;
+      root.setProperty("--cx-header-h", `${header.offsetHeight}px`);
+      root.setProperty("--cx-footer-h", `${footer.offsetHeight}px`);
+    };
     set();
     const ro = new ResizeObserver(set);
-    ro.observe(el);
+    ro.observe(header);
+    ro.observe(footer);
     return () => ro.disconnect();
   }, []);
 
@@ -182,19 +190,17 @@ export function App() {
         )}
       </main>
 
-      <footer className="cx-footer">
+      {/* Sticky, one slim line. On phones only version and disclaimer stay; the other links
+          are on the "So funktioniert es" page (section "Mehr"). */}
+      <footer className="cx-footer" ref={footerRef}>
         <div className="cx-bar">
           <p>
             Clause X-ray {version && <span className="cx-mono">{version}</span>} ·{" "}
             <a className="cx-link-inline" href={PAGE_HASH.how}>
               {DISCLAIMER_SHORT}
-            </a>{" "}
-            · Nur deutschsprachige Shop-AGB
-          </p>
-          <nav className="cx-header-actions" aria-label="Weitere Seiten">
-            <a className="cx-link" href={PAGE_HASH.how}>
-              So funktioniert es
             </a>
+          </p>
+          <nav className="cx-footer-links" aria-label="Weitere Seiten">
             <a className="cx-link" href={PAGE_HASH.planned}>
               Geplante Funktionen
             </a>
@@ -202,7 +208,7 @@ export function App() {
               {WEBSITE_LABEL}
               <span className="cx-sr-only"> (öffnet in neuem Tab)</span>
             </a>
-            <ContributeLink />
+            <ContributeLink compact />
           </nav>
         </div>
       </footer>

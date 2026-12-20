@@ -134,6 +134,7 @@ body {
 }
 html {
   scroll-padding-top: calc(var(--cx-header-h, 57px) + 8px);
+  scroll-padding-bottom: calc(var(--cx-footer-h, 35px) + 8px);
 }
 .cx-main:focus {
   outline: none;
@@ -183,7 +184,8 @@ html {
   }
 }
 @media print {
-  .cx-header {
+  .cx-header,
+  .cx-footer {
     position: static;
   }
   .cx-grid,
@@ -191,9 +193,32 @@ html {
     display: none;
   }
 }
+/* Sticky footer: one slim line, solid surface and hairline, like the header. */
 .cx-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
   border-top: 1px solid var(--cx-outline-variant);
-  margin-top: 48px;
+}
+.cx-footer .cx-bar {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  flex-wrap: nowrap;
+}
+.cx-footer p {
+  min-width: 0;
+}
+.cx-footer-links {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-shrink: 0;
+}
+@media (max-width: 62em) {
+  /* Narrower screens: version and disclaimer only (the links are on the info page). */
+  .cx-footer-links {
+    display: none;
+  }
 }
 .cx-bar {
   max-width: 1280px;
@@ -240,8 +265,8 @@ html {
 }
 .cx-footer p {
   margin: 0;
-  font-size: 14px;
-  line-height: 22px;
+  font-size: 12px;
+  line-height: 18px;
   color: var(--cx-on-surface-variant);
 }
 
@@ -367,13 +392,13 @@ html {
   .cx-strip-wrap {
     position: sticky;
     top: calc(var(--cx-header-h, 57px) + 24px);
-    max-height: calc(100vh - var(--cx-header-h, 57px) - 48px);
+    max-height: calc(100vh - var(--cx-header-h, 57px) - var(--cx-footer-h, 35px) - 48px);
   }
   .cx-overview {
     overflow-y: auto;
   }
   .cx-strip-wrap {
-    height: calc(100vh - var(--cx-header-h, 57px) - 48px);
+    height: calc(100vh - var(--cx-header-h, 57px) - var(--cx-footer-h, 35px) - 48px);
   }
 }
 @media (max-width: 48em) {
@@ -620,7 +645,9 @@ html {
   background: var(--cx-surface-lowest);
   border: 1px solid var(--cx-outline-variant);
   border-radius: 4px;
-  scroll-margin-top: calc(var(--cx-header-h, 57px) + 24px);
+  /* Added to html's scroll-padding-top (the header height), so a jumped-to clause lands
+     a little below the header. */
+  scroll-margin-top: 16px;
 }
 .cx-clause:focus {
   outline: none;
@@ -837,7 +864,7 @@ html {
 /* Narrow screens: a clause jumped to lands below the sticky map, not under it. */
 @media (max-width: 61.99em) {
   .cx-clause {
-    scroll-margin-top: calc(var(--cx-header-h, 57px) + 60px);
+    scroll-margin-top: 52px; /* the map stuck under the header (44px) plus a gap */
   }
 }
 

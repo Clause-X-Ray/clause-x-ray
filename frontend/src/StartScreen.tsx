@@ -140,7 +140,7 @@ export function StartScreen({
               <Text fw={600}>AGB-Datei hierher ziehen oder klicken, um eine auszuwählen</Text>
             </Dropzone.Idle>
             <Text size="sm" c="dimmed">
-              .txt oder .pdf mit markierbarem Text, bis <span className="cx-mono">{mb} MB</span>
+              .txt oder .pdf mit markierbarem Text, bis <span className="cx-mono" style={{ whiteSpace: "nowrap" }}>{mb} MB</span>
             </Text>
           </Stack>
         </Dropzone>
