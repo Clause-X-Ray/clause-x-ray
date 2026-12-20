@@ -20,6 +20,14 @@ Newest entries on top. Copy the template below for each new entry.
 
 <!-- Entries go below this line -->
 
+### 2026-12-20: Notebook 04 first ran on an outdated merged dataset
+
+- **Area:** data
+- **Symptom:** before removing the `merged-dataset` worktree, its `data/merged/clauses.csv` differed from the main checkout's: 2,863 collected clauses from 45 shops there, 2,968 from 47 in main. Notebook 04 had been run on the main checkout's copy.
+- **Cause:** `data/` is gitignored, so merging PR #2 changed the code but not the data files. The main checkout still held a copy built before PR #2's last fixes. Those fixes drop documents that are versions of AGB-DE dev contracts, and clauses near-copied from dev.
+- **Fix:** rebuilt with `uv run clause-xray build-merged` on main. The output is byte-identical to the worktree's final build. Reran notebook 04: the prediction cache saw the different clause ids and predicted again. The reading barely changed (17.1% → 17.7% below 50% confidence).
+- **Lesson:** after merging a change to data-building code, rebuild the gitignored outputs in every checkout that uses them. Before deleting a worktree, compare its ignored data with the main checkout's.
+
 ### 2026-12-20: Local gbert model scored 0.5% accuracy (weights file mostly zeros)
 
 - **Area:** evaluation
