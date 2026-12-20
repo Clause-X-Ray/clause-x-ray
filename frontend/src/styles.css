@@ -249,11 +249,9 @@ html {
   flex: 1;
   width: 100%;
 }
-/* Start and download page: one reading column. */
+/* Start, download and info pages: one reading column (a card, see the end of this file). */
 .cx-narrow {
   max-width: 768px;
-  margin: 0 auto;
-  padding: 48px 24px 0;
   display: flex;
   flex-direction: column;
   gap: 32px;
@@ -274,13 +272,9 @@ html {
 }
 
 @media (max-width: 48em) {
-  .cx-bar,
-  .cx-narrow {
+  .cx-bar {
     padding-left: 16px;
     padding-right: 16px;
-  }
-  .cx-narrow {
-    padding-top: 32px;
   }
   .cx-narrow h1 {
     font-size: 24px;
@@ -932,20 +926,30 @@ html {
   }
 }
 
-/* Solid reading surfaces over the grid: the reading column of the start and info pages
-   (a sheet on the light box, with hairline edges on wider screens) and the document column
-   of the result. Cards, overview, text field and notices already have their own. */
+/* Solid reading surfaces over the grid. The start, download and info pages are one
+   floating card on the light box (grid visible on all four sides); the result keeps its
+   own cards and a solid document column. No text sits directly on the grid. */
 body {
   background: var(--cx-surface);
 }
 .cx-narrow {
-  background: var(--cx-surface);
-  padding-bottom: 48px;
+  width: calc(100% - 48px);
+  margin: 48px auto;
+  padding: 40px 40px 40px;
+  background: var(--cx-surface-lowest);
+  border: 1px solid var(--cx-outline-variant);
+  border-radius: 8px;
 }
-@media (min-width: 48em) {
+/* Inside the card, the notice is a plain tonal band, not a card in a card. */
+.cx-narrow .cx-notice:not([data-tone]) {
+  border-color: transparent;
+}
+@media (max-width: 48em) {
+  /* Phones: a 12px gutter keeps a strip of grid at the sides, the card stays a card. */
   .cx-narrow {
-    border-left: 1px solid var(--cx-outline-variant);
-    border-right: 1px solid var(--cx-outline-variant);
+    width: calc(100% - 24px);
+    margin: 16px auto;
+    padding: 24px 16px;
   }
 }
 .cx-document {
@@ -954,12 +958,10 @@ body {
 .cx-footer {
   margin-top: 0;
 }
-/* The reading sheet reaches down to the footer even on short pages. */
 .cx-main {
   display: flex;
   flex-direction: column;
 }
-.cx-narrow,
 .cx-result {
   flex: 1;
   width: 100%;
