@@ -25,8 +25,10 @@ collected clauses against the 22 topics + "other" with Gemini Decision 2, see
 
 ``label`` (needs ``uv sync --group judge`` and GEMINI_API_KEY) labels the clauses of step 2 of
 docs/new-topics-plan.md with keyword rules + a cheap Gemini model, see ``clause_xray.labeller``.
-Resumable like ``judge``; ``label --estimate`` only counts and estimates, without the API.
-``label-combine`` then writes data/labels/new_topics.csv from the saved answers (no API).
+Resumable like ``judge``; a run stops cleanly at the daily request budget (``--rpd``), run it
+again the next day. ``label --estimate`` only counts and estimates, without the API.
+``label-combine`` then writes data/labels/new_topics.csv from the saved answers (no API); it
+always covers all shops there, ``--set train|test`` needs ``--labels-out``.
 
 ``serve`` runs the local app (``clause_xray.app``, see docs/app.md): it loads the fine-tuned
 model once and serves the API and the built frontend on http://127.0.0.1:8000.
@@ -174,6 +176,10 @@ def cmd_judge(args: argparse.Namespace) -> int:
         if errors:
             log.warning("judge %s: %d clauses have no answer (error saved); rerun with --retry-errors", name, errors)
         failed += errors
+        if out.attrs.get("stopped_for_the_day"):
+            # The daily budget is shared by all sets: asking the next set today would only fail.
+            log.info("stopped for today; the remaining sets continue when the same command runs again")
+            break
     # Non-zero exit when answers are missing, so scripts notice an incomplete run.
     return 1 if failed else 0
 
@@ -226,7 +232,12 @@ def cmd_label(args: argparse.Namespace) -> int:
              len(answers), len(sel), errors, int(answers["tokens"].fillna(0).sum()) if len(answers) else 0,
              int(answers["tokens_out"].fillna(0).sum()) if len(answers) else 0)
     _log_label_summary(labels)
-    log.info("Next: uv run clause-xray label-combine  (writes %s)", labeller.NEW_TOPICS_CSV)
+    if answers.attrs.get("stopped_for_the_day"):
+        # A clean stop, not a failure: exit 0 unless answers failed. The unsent clauses have no row.
+        log.info("Not finished: %d selected clauses are still unlabelled; run the same command again tomorrow",
+                 len(sel) - len(answers))
+    else:
+        log.info("Next: uv run clause-xray label-combine  (writes %s)", labeller.NEW_TOPICS_CSV)
     if errors:
         log.warning("%d clauses have no label (error saved); rerun with --retry-errors", errors)
     return 1 if errors else 0
@@ -235,6 +246,12 @@ def cmd_label(args: argparse.Namespace) -> int:
 def cmd_label_combine(args: argparse.Namespace) -> int:
     from clause_xray import labeller
 
+    # new_topics.csv holds the labels of all shops (training and test). Writing it from one set
+    # would silently drop the other set's labels, so a partial set needs its own output file.
+    if args.set != "all" and args.labels_out is None:
+        log.error("label-combine --set %s would overwrite %s with a subset; use --set all (the default) "
+                  "or give --labels-out for a separate file", args.set, labeller.NEW_TOPICS_CSV)
+        return 2
     sel = _label_inputs(args)
     out_dir = args.out or data.REPO_ROOT / "data" / "merged"
     answers = labeller.read_answers(out_dir, args.model)
@@ -508,7 +525,8 @@ def main(argv: list[str] | None = None) -> int:
 
     lc = sub.add_parser("label-combine", help="write data/labels/new_topics.csv from the saved answers (no API)")
     label_common(lc)
-    lc.add_argument("--labels-out", type=Path, default=None, help="output CSV (default data/labels/new_topics.csv)")
+    lc.add_argument("--labels-out", type=Path, default=None,
+                    help="output CSV (default data/labels/new_topics.csv, which needs --set all)")
     lc.set_defaults(func=cmd_label_combine)
 
     sv = sub.add_parser(

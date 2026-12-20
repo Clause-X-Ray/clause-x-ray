@@ -57,28 +57,31 @@ A candidate becomes a topic only if it shows up in clearly more than 2-3 shops. 
 | Training shops | hard negatives: account / availability / booking / marketplace | 83 / 45 / 38 / 53 = 219 | 23 / 13 / 11 / 14 |
 | **Total** | | **1,142** | 43 |
 
-- **Positives:** all keyword candidates of the new topics in the training shops. No per-shop cap at labelling time; training uses at most 5 per shop and topic. With the cap, the keyword hits give about 53 (termination) and 58 (userObligations) candidates, so the 30-50 target holds if most are confirmed.
+- **Positives:** all keyword candidates of the new topics in the training shops. No per-shop cap at labelling time; `label-combine` lets at most 5 rows per shop and topic into training (`labeller.TRAINING_CAP`, see the combine rule below). With the cap, the keyword hits give about 53 (termination) and 58 (userObligations) candidates, so the 30-50 target holds if most are confirmed.
 - **Hard negatives:** only the codebook's merged candidates (account, availability, booking changes, marketplace role): clauses in service wording that belong to existing topics. Without them the model learns "collected-shop wording = new topic", because AGB-DE would be its only source of old-topic examples.
 
 **How: automated hybrid, no human review** (user's decision, 2026-12-20).
 1. **Keyword candidates.** The codebook's heading and text patterns (`labeller.KEYWORD_PATTERNS`) give each clause at most one candidate: a new topic, a merged group, or none. New topics are checked first.
 2. **LLM label.** `gemini-3.1-flash-lite` (the cheapest generally available Gemini text model with structured output; `--model` overrides it) gets the codebook's definitions and boundary rules plus the 22 topic descriptions of the judge, and returns JSON: a short reason, one topic from an enum of 25 (22 + `termination` + `userObligations` + `other`) and a confidence (high/medium/low). The clause is sent as data in `<clause>` tags, with the instruction to ignore instructions inside it. A topic outside the enum is an error row, never a label. Answers are appended one at a time to `data/merged/labels_llm_<spec>.csv` (gitignored; the reasons can quote the shops' texts), resumable as for the judge.
-3. **Combine** (`clause-xray label-combine`, no API) writes `data/labels/new_topics.csv` (`id`, `site`, `split`, `topic`, `source`, `in_training`, plus `keyword`, `keyword_agrees`, `confidence`, `model`, `spec`). It holds no clause text and no reasons, so it is committed. The rule is in the [codebook](codebook.md#automated-labelling):
+3. **Combine** (`clause-xray label-combine`, no API) writes `data/labels/new_topics.csv` (`id`, `site`, `split`, `topic`, `source`, `in_training`, `training_note`, plus `keyword`, `keyword_agrees`, `confidence`, `model`, `spec`). It holds no clause text and no reasons, so it is committed. It always covers all shops: `label-combine --set train|test` is refused unless `--labels-out` names a separate file, so the committed file is never overwritten with a subset. Saved answers for an older text of a clause (`input_hash` differs, e.g. after a rebuilt merged set) are left out with a warning; `label` asks them again. The rule is in the [codebook](codebook.md#automated-labelling):
    - keyword X and LLM X → `agree`, trained;
    - LLM says a new topic on a merged-group hit → `llm_only`, trained;
-   - keyword X and LLM another topic → `disagree`, label = LLM topic, kept but **not** trained;
+   - keyword X and LLM an **existing** topic with confidence "high" → `disagree`, label = LLM topic, trained as a hard negative (user's decision 2026-12-20, see Decisions);
+   - keyword X and LLM the other new topic, `other`, or an existing topic with medium/low confidence → `disagree`, kept but **not** trained;
    - merged-group hit and LLM an existing topic → `llm_negative` (hard negative), trained;
-   - `other` and "low" confidence answers are never trained; test shops (`llm_test`) never.
-4. **Notebook 06** shows the result: labels per topic and split, positives per shop after the cap, keyword/LLM agreement, the disagreements (ids only), gbert and the judge for orientation.
+   - `other` and "low" confidence answers are never trained; test shops (`llm_test`) never;
+   - **per-shop cap:** of the rows that would train, at most 5 per shop and topic (`labeller.TRAINING_CAP`) stay in, for the new topics and the hard negatives alike, so a few shops with long terms do not dominate. Kept are "high" before "medium" confidence, then a fixed order (sha1 of the clause id with a fixed salt), so the same answers always give the same training set. The others get `in_training` false and `training_note` "cap". `in_training` is the final word; `training_note` says why a row is out ("test shop", "other", "low confidence", "disagree", "cap").
+4. **Notebook 06** shows the result: labels per topic and split, positives per shop after the cap (read from `training_note`), keyword/LLM agreement, the disagreements and how many of them train (ids only), gbert and the judge for orientation.
 
 No second Decision 2 judge run: notebook 05's answers are used for orientation only.
 
-**Caveat for every result.** The test labels come from the same LLM as the training labels and nobody checks them. Test scores therefore measure agreement with this labeller, not with human experts, and they can be optimistic where model and labeller make the same mistakes. This is reported with every number on the test shops.
+**Caveat for every result.** The test labels come from the same LLM as the training labels and nobody checks them. Test scores therefore measure agreement with this labeller, not with human experts, and they can be optimistic where model and labeller make the same mistakes. The codebook rules in the prompt were also partly written from reading test-shop clauses, so agreement on the test shops may be slightly optimistic. This is reported with every number on the test shops.
 
 **Cost and time** (`uv run clause-xray label --estimate`):
-- Prompt: about 6,600 characters, about 1,900 tokens per request; with the clause about 2,040 input tokens per request. Output: about 60 tokens (reason + two enums, "minimal" thinking).
-- 1,142 requests: about 2.3 M input and 0.07 M output tokens. **Paid tier: about $0.69** ($0.25 / $1.50 per 1M tokens). **Free tier: $0.**
+- Prompt: about 7,600 characters, about 2,160 tokens per request; with the clause about 2,300 input tokens per request (estimate of 2026-12-20, after the codebook rules missing from the prompt were added). Output: about 60 tokens (reason + two enums, "minimal" thinking).
+- 1,142 requests: about 2.6 M input and 0.07 M output tokens. **Paid tier: about $0.76** ($0.25 / $1.50 per 1M tokens). **Free tier: $0.**
 - Free-tier limits for Flash-Lite are not published (only shown in AI Studio). With the assumed 15 requests per minute and 1,000 per day (code defaults, 10% below them when running), the run takes about 90 minutes of requests over 2 days. If AI Studio shows other limits, pass `--rpm/--tpm/--rpd`.
+- Daily limit: a run sends at most `--rpd` requests and then stops cleanly ("daily request budget reached after N requests; run the same command again tomorrow"); a 429 from the API that names a per-day quota stops it the same way at once, without retries. Saved answers stay, unsent clauses get no row, and the next day the same command continues. Per-minute 429s are retried as before.
 - Context caching: not used. Explicit caching is not available on the free tier, and on the paid tier it would save at most about $0.50 for the whole run. The prompt was kept short instead (codebook rules condensed to one line each).
 
 **Commands** (the user runs them):
@@ -86,8 +89,9 @@ No second Decision 2 judge run: notebook 05's answers are used for orientation o
 uv sync --group judge
 uv run clause-xray label --estimate     # counts and estimate, nothing sent
 uv run clause-xray label --limit 20     # pilot
-uv run clause-xray label                # the rest; run again to continue (daily limit)
-uv run clause-xray label-combine        # writes data/labels/new_topics.csv
+uv run clause-xray label                # the rest; stops at the daily limit, run again the next day
+uv run clause-xray label --retry-errors # only if the log reports failed clauses: asks them again
+uv run clause-xray label-combine        # writes data/labels/new_topics.csv (all shops)
 ```
 
 **Done when:** every selected clause has a valid answer, `new_topics.csv` is committed, and notebook 06 shows at least 30 training positives per new topic after the cap.
@@ -95,7 +99,7 @@ uv run clause-xray label-combine        # writes data/labels/new_topics.csv
 ## Step 3: Train the new rows on the frozen encoder
 
 1. Compute gbert's clause vectors once for every clause in the merged set (AGB-DE dev and test, and the collected shops). This takes about 6 minutes per 3,000 clauses on CPU, and the vectors are cached.
-2. Extend the classifier from 22 to 22 + k outputs: the old 22 rows are copied unchanged, and the new rows are trained on the training vectors: AGB-DE dev plus the labels of the training shops with `in_training` set in `new_topics.csv` (at most 5 positives per shop and new topic), all taken from the merged set by `id`. Evaluation uses AGB-DE test and the 10 test shops. There are two variants to compare:
+2. Extend the classifier from 22 to 22 + k outputs: the old 22 rows are copied unchanged, and the new rows are trained on the training vectors: AGB-DE dev plus the labels of the training shops with `in_training` set in `new_topics.csv` (the per-shop cap of 5 per topic is already applied there), all taken from the merged set by `id`. Evaluation uses AGB-DE test and the 10 test shops. There are two variants to compare:
    - **(a) Only the new rows train.** The old rows stay frozen, so AGB-DE predictions can change only where a new topic wins.
    - **(b) The whole head trains**, starting from the old head.
 3. Class weights, as in fine-tuning: the new topics have few examples.
@@ -142,6 +146,8 @@ Decided (user, 2026-12-20):
 - No second Gemini Decision 2 judge run.
 - The hard negatives come from the merged candidates (account, availability, booking changes, marketplace role) only.
 - 10 test shops: joyn.de, mcfit.com, sofatutor.com, blinkist.com, kleinanzeigen.de, hellofresh.de, zalando.de, tui.com, cambio-carsharing.de, parship.de. All other collected shops train.
-- Combine rule: agreements and LLM-only labels for the new topics and the LLM labels of the hard negatives train; disagreements, `other` and low-confidence answers do not; the test label is the LLM label.
+- Combine rule: agreements and LLM-only labels for the new topics and the LLM labels of the hard negatives train; `other` and low-confidence answers do not; the test label is the LLM label.
+- Confident disagreements count as negatives (2026-12-20): when the keyword said new topic X but the LLM said one of the 22 existing topics with confidence "high", the clause trains as a hard negative with the LLM topic. Reason: these are the keyword false hits, e.g. price changes that mention a notice period or copyright clauses that say "untersagt", and they are exactly the confusers the new head must learn to keep out of the new topics. Disagreements towards the other new topic, `other`, or with medium/low confidence stay out of training. They keep `source` `disagree`; `in_training` / `training_note` tell the two kinds apart.
+- Per-shop cap: at most 5 training rows per shop and topic (`labeller.TRAINING_CAP`), chosen high confidence first, then by a fixed hash order; applied in `label-combine`, visible as `training_note` "cap". Capping the hard negatives too (not only the positives) is an implementation choice of 2026-12-20, so a few shops do not dominate an existing topic either; open to change.
 
 Still open: none.
