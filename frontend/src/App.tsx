@@ -1,7 +1,7 @@
 // App frame: header (logo, version, page links), the views, footer.
-// Views: start (upload) or result, the download page, "So funktioniert es" and "Geplante
-// Funktionen". The pages have their own URL hash (#download, ...) so the browser back
-// button works; no router library is needed for four places.
+// Views: start (upload) or result, the download page, "So funktioniert es", "Geplante
+// Funktionen", Impressum and Datenschutz. The pages have their own URL hash (#download, ...)
+// so the browser back button works; no router library is needed for six places.
 //
 // /api/health is read once here: it gives the version (header and footer; never hard-coded
 // in the frontend), the upload limit and the deployment mode (privacy.tsx).
@@ -24,6 +24,7 @@ import { hasStoredConsent, storeConsent } from "./consent";
 import { DownloadPage } from "./DownloadPage";
 import { ContributeLink, GitHubStarLink } from "./ExternalLinks";
 import { HowItWorksPage } from "./HowItWorksPage";
+import { ImpressumPage, PrivacyPage } from "./LegalPages";
 import { DownloadIcon, HelpIcon, LogoMark } from "./icons";
 import { WEBSITE_LABEL, WEBSITE_URL } from "./links";
 import { PlannedPage } from "./PlannedPage";
@@ -31,18 +32,22 @@ import { deploymentOf, DISCLAIMER_SHORT } from "./privacy";
 import { ResultView } from "./ResultView";
 import { StartScreen, type Backend } from "./StartScreen";
 
-type Page = "app" | "download" | "how" | "planned";
+type Page = "app" | "download" | "how" | "planned" | "impressum" | "privacy";
 const PAGE_HASH: Record<Page, string> = {
   app: "",
   download: "#download",
   how: "#so-funktioniert-es",
   planned: "#geplant",
+  impressum: "#impressum",
+  privacy: "#datenschutz",
 };
 const PAGE_TITLE: Record<Page, string> = {
   app: "Clause X-ray",
   download: "App herunterladen · Clause X-ray",
   how: "So funktioniert es · Clause X-ray",
   planned: "Geplante Funktionen · Clause X-ray",
+  impressum: "Impressum · Clause X-ray",
+  privacy: "Datenschutzerklärung · Clause X-ray",
 };
 
 function pageOf(hash: string): Page {
@@ -238,6 +243,10 @@ export function App({ browser = IS_BROWSER_BUILD, model: givenModel }: Props = {
           />
         ) : page === "planned" ? (
           <PlannedPage onBack={() => open("app")} />
+        ) : page === "impressum" ? (
+          <ImpressumPage onBack={() => open("app")} />
+        ) : page === "privacy" ? (
+          <PrivacyPage onBack={() => open("app")} deployment={deployment} />
         ) : result ? (
           <ResultView result={result} deployment={deployment} onNew={() => setResult(null)} />
         ) : (
@@ -272,14 +281,23 @@ export function App({ browser = IS_BROWSER_BUILD, model: givenModel }: Props = {
         }}
       />
 
-      {/* Sticky, one slim line. On phones only version and disclaimer stay; the other links
-          are on the "So funktioniert es" page (section "Mehr"). */}
+      {/* Sticky, one slim line. On phones only version, disclaimer and the legal links stay
+          (Impressum and Datenschutz must be reachable from every page); the other links are on
+          the "So funktioniert es" page (section "Mehr"). */}
       <footer className="cx-footer" ref={footerRef}>
         <div className="cx-bar">
           <p>
             Clause X-ray {version && <span className="cx-mono">{version}</span>} ·{" "}
             <a className="cx-link-inline" href={PAGE_HASH.how}>
               {DISCLAIMER_SHORT}
+            </a>{" "}
+            ·{" "}
+            <a className="cx-link-inline" href={PAGE_HASH.impressum}>
+              Impressum
+            </a>{" "}
+            ·{" "}
+            <a className="cx-link-inline" href={PAGE_HASH.privacy}>
+              Datenschutz
             </a>
           </p>
           <nav className="cx-footer-links" aria-label="Weitere Seiten">

@@ -8,8 +8,8 @@ import { ContributeLink } from "./ExternalLinks";
 
 type Status = "in Arbeit" | "geplant";
 
-// Source: docs/new-topics-plan.md (new topics) and docs/app-plan.md steps 3-5 and 7 (read
-// carefully and notes, desktop app, web version, local AI assistant). Not listed on purpose: clauses that fit
+// Source: docs/new-topics-plan.md (new topics) and docs/app-plan.md steps 3, 4 and 7 (read
+// carefully and notes, desktop app, local AI assistant). The web version (step 5) is released. Not listed on purpose: clauses that fit
 // no topic are covered today by "Sonstiges", and AGB beyond online shops come before the
 // open-source release, not in a later one.
 export const PLANNED: { title: string; text: string; status: Status }[] = [
@@ -31,11 +31,6 @@ export const PLANNED: { title: string; text: string; status: Status }[] = [
   {
     title: "Desktop-App",
     text: "Für Windows und Linux, läuft vollständig offline.",
-    status: "geplant",
-  },
-  {
-    title: "Kostenlose Web-Version",
-    text: "Clause X-ray im Browser nutzen, ohne Installation.",
     status: "geplant",
   },
 ];

@@ -6,7 +6,8 @@
 
 <p align="center">
   Shows which topics the clauses of German online-shop terms and conditions (AGB) cover,
-  clause by clause.
+  clause by clause.<br>
+  <a href="https://clause-xray.omartra.de"><b>Try it in the browser: clause-xray.omartra.de</b></a>
 </p>
 
 Upload or paste the AGB of an online shop. Clause X-ray splits them into clauses and gives each
@@ -25,7 +26,7 @@ document does not look like shop AGB.
 
 | Version | Where your text goes | Status |
 |---|---|---|
-| In the browser (web version) | Stays in your browser. The model (about 110 MB) is downloaded once from Hugging Face when you click the download button, then kept in the browser | First public release |
+| In the browser: **[clause-xray.omartra.de](https://clause-xray.omartra.de)** | Stays in your browser. The model (about 110 MB) is downloaded once from Hugging Face when you click the download button, then kept in the browser | Available (v0.1.0) |
 | Run it locally (Docker or Python) | Stays on your computer | Available, see below |
 | Windows desktop app | Stays on your computer, works offline | Planned, released only once it is code-signed |
 
