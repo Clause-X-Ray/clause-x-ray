@@ -28,6 +28,9 @@ docs/new-topics-plan.md with keyword rules + a cheap Gemini model, see ``clause_
 Resumable like ``judge``; ``label --estimate`` only counts and estimates, without the API.
 ``label-combine`` then writes data/labels/new_topics.csv from the saved answers (no API).
 
+``serve`` runs the local app (``clause_xray.app``, see docs/app.md): it loads the fine-tuned
+model once and serves the API and the built frontend on http://127.0.0.1:8000.
+
 Progress goes to the terminal via logging; a full DEBUG log of every run is written to logs/.
 """
 
@@ -35,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 import time
 from pathlib import Path
@@ -43,6 +47,9 @@ from clause_xray import data, splits
 from clause_xray.log import setup_logging, step
 
 log = logging.getLogger("clause_xray.cli")
+
+# Set to 1 in the Dockerfile: `serve` runs in a container, where 0.0.0.0 is expected.
+IN_CONTAINER_ENV = "CLAUSE_XRAY_IN_CONTAINER"
 
 
 def cmd_download(args: argparse.Namespace) -> int:
@@ -288,6 +295,71 @@ def cmd_collect_filter(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_serve(args: argparse.Namespace) -> int:
+    """Load the model once, then serve the API and the built frontend until Ctrl+C."""
+    try:
+        import uvicorn
+
+        from clause_xray.app import classifier as app_classifier
+        from clause_xray.app import server
+    except ImportError as e:
+        log.error(
+            "The app needs the dependency groups 'app' and 'encoder' (%s). Run: "
+            "uv run --group app --group encoder clause-xray serve",
+            e,
+        )
+        return 1
+    try:
+        model_dir = app_classifier.resolve_model_dir(args.model_dir)
+        # Checked before the model loads: a wrong mode fails in a second, not after it.
+        deployment = server.resolve_deployment()
+    except (FileNotFoundError, ValueError) as e:
+        log.error("%s", e)
+        return 1
+    log.info("Deployment mode: %s (%s)", deployment, server.DEPLOYMENT_ENV)
+    in_container = os.environ.get(IN_CONTAINER_ENV) == "1"
+    if in_container:
+        # Inside Docker the app must listen on 0.0.0.0 to be reachable through the published
+        # port; who can reach it is decided by the port mapping (compose.yaml publishes on
+        # 127.0.0.1 only), so the network warning below would be a false alarm.
+        log.info(
+            "Running in a container: listening on %s:%d inside it; the port is published by "
+            "Docker (compose.yaml: 127.0.0.1 only)",
+            args.host,
+            args.port,
+        )
+    elif args.host not in ("127.0.0.1", "localhost", "::1"):
+        log.warning(
+            "Listening on %s: other machines on the network can send documents to this app.",
+            args.host,
+        )
+
+    with step(f"Load model from {model_dir}"):
+        clf = app_classifier.GbertClassifier(model_dir)
+    log.info("Model %s on %s, %d topics", clf.name, clf.device, len(clf.labels))
+    app = server.create_app(clf, static_dir=server.FRONTEND_DIST, deployment=deployment)
+    if (server.FRONTEND_DIST / "index.html").is_file():
+        log.info("Serving the frontend from %s", server.FRONTEND_DIST)
+    else:
+        log.warning(
+            "No built frontend in %s: API only. Build it with: cd frontend && npm ci && npm run build",
+            server.FRONTEND_DIST,
+        )
+
+    # uvicorn's own messages (startup, errors) go to the same console and log file as ours.
+    # Its access log is off: the app logs one line per request itself (counts and timings).
+    ours = logging.getLogger("clause_xray")
+    uv_log = logging.getLogger("uvicorn")
+    uv_log.handlers = list(ours.handlers)
+    uv_log.setLevel(logging.INFO)
+    uv_log.propagate = False
+    # 0.0.0.0 / :: are "all interfaces", not an address a browser can open.
+    browser_host = "localhost" if args.host in ("0.0.0.0", "::") or in_container else args.host
+    log.info("Open http://%s:%d in the browser (Ctrl+C stops the server)", browser_host, args.port)
+    uvicorn.run(app, host=args.host, port=args.port, log_config=None, access_log=False)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         prog="clause-xray",
@@ -438,6 +510,25 @@ def main(argv: list[str] | None = None) -> int:
     label_common(lc)
     lc.add_argument("--labels-out", type=Path, default=None, help="output CSV (default data/labels/new_topics.csv)")
     lc.set_defaults(func=cmd_label_combine)
+
+    sv = sub.add_parser(
+        "serve",
+        help="run the local app: upload an AGB, see its clauses by topic (groups app + encoder)",
+    )
+    sv.add_argument(
+        "--model-dir",
+        type=Path,
+        default=None,
+        help="folder of the fine-tuned model (default: $CLAUSE_XRAY_MODEL_DIR, "
+        "else models/gbert-base-seed43)",
+    )
+    sv.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="address to listen on (default 127.0.0.1: this computer only)",
+    )
+    sv.add_argument("--port", type=int, default=8000, help="port (default 8000)")
+    sv.set_defaults(func=cmd_serve)
 
     args = p.parse_args(argv)
     log_path = setup_logging(

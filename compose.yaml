@@ -1,0 +1,18 @@
+# Run the app locally: docker compose up --build, then open http://localhost:8000
+#
+# The project name is fixed, so `up` from the main checkout or any worktree reuses the same
+# container instead of starting another one (the project keeps at most 2 containers running).
+name: clause-xray
+
+services:
+  app:
+    build: .
+    image: clause-xray-app:local
+    # Published on 127.0.0.1 only: the app is reachable from this computer, not from the network.
+    ports:
+      - "127.0.0.1:8000:8000"
+    # The model folder from the main checkout, read-only. From a worktree, point to it with
+    # CLAUSE_XRAY_MODELS=../../models (or an absolute path).
+    volumes:
+      - ${CLAUSE_XRAY_MODELS:-./models}:/models:ro
+    restart: "no"

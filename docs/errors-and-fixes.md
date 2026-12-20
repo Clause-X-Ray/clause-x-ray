@@ -28,6 +28,54 @@ Newest entries on top. Copy the template below for each new entry.
 - **Fix:** `labeller.keyword_candidate` treats anything that is not a string as empty; `select_clauses` drops the merged set's `split` before the shop split takes its name. A test covers a NaN title.
 - **Lesson:** the merged set's `split` means the AGB-DE contract split and is meaningless for collected clauses; any new split for collected clauses has to replace it explicitly, never sit next to it.
 
+### 2026-12-20: An English AGB gave "no clauses found" instead of a language hint
+
+- **Area:** API
+- **Symptom:** while adding the language warning to the app, a test with an English AGB expected a classified result with a warning and got a 422 "Keine Klauseln gefunden".
+- **Cause:** the clause splitter (`collect.extract.split_clauses`) drops English paragraphs as page furniture (`is_noise`: cookie banners and "Skip to content" on crawled pages). An English text therefore has no clauses left, and the generic "no clauses" message did not say why.
+- **Fix:** `app/language.py` reuses the collector's stop-word shares; `analyse.analyse` raises a message that says the text does not look German when no clauses are left and the text is not German, and adds `language_warning` to results of other non-German texts (e.g. French), which are still classified.
+- **Lesson:** a check added in one stage (crawling) also acts on every later input; test new input kinds end to end, not only the new function.
+
+### 2026-12-20: Python rewrote LF files with CRLF on Windows
+
+- **Area:** setup
+- **Symptom:** after editing source files with a small Python script, git warned "CRLF will be replaced by LF" and the diff touched every line.
+- **Cause:** `Path.write_text` opens the file in text mode, which writes `os.linesep` (`\r\n` on Windows) for every `\n`.
+- **Fix:** convert back to LF; write with `open(path, "w", newline="")` (or `newline="\n"`) in edit scripts.
+- **Lesson:** on Windows, write repo files with an explicit `newline`; `.gitattributes` normalises on commit, but the working tree diff is unreadable until then.
+
+### 2026-12-20: PDF uploads gave footer clauses, split sentences and broken words
+
+- **Area:** API
+- **Symptom:** found in review of the app: in an uploaded PDF, a footer like "Shop GmbH – AGB – Seite 2 von 5" became a clause of its own on every page, a sentence running over a page break became two clauses, and a word hyphenated at a line end stayed broken ("zumut- bar").
+- **Cause:** the PDF text was the raw pypdf text of each page, pages joined with a blank line. The model was trained on AGB-DE, whose text comes from web pages: no headers or footers, no page numbers, no line-end hyphenation. The blank line between pages also stopped the clause splitter's continuation rule (a line below an unfinished line continues it).
+- **Fix:** `analyse.pdf_pages_to_text` drops lines that repeat at the top or bottom of at least half of the pages (compared with digits ignored, at least 3 pages) and page-number lines, joins pages with a single line break, and rejoins `-` + line break + lowercase letter (not before "und", "oder", ...: "Bild- und Tonträger" is a word pair). Tests build a three-page PDF with footer, page break and hyphenation.
+- **Lesson:** the input the app gets must look like the training text; check each input route (paste, txt, PDF) against what the training data looked like, not only that it yields text.
+
+### 2026-12-20: UTF-16 text files were classified as garbage without an error
+
+- **Area:** API
+- **Symptom:** found in review: a `.txt` saved by Windows PowerShell 5.1 (`Out-File`, `>`) or Notepad "Unicode" gave clauses like "G e l t u n g s b e r e i c h" and no error.
+- **Cause:** `.txt` decoding tried UTF-8, then fell back to Windows-1252 with `errors="replace"`, which accepts any bytes. UTF-16 LE puts a NUL byte after every Latin letter, so the fallback produced letters with NULs in between.
+- **Fix:** `analyse.decode_txt` decodes UTF-16 when the file starts with a UTF-16 BOM, or when at least 20% of the bytes are NUL (byte order from where the NULs sit), and rejects a file whose decoded text still has more than 1% NUL or replacement characters with a clear message.
+- **Lesson:** a decoder fallback that never fails hides wrong input; check the decoded result before using it.
+
+### 2026-12-20: App uploads above 1 MB would have been written to a temporary file
+
+- **Area:** API
+- **Symptom:** none seen in use; found while writing `/api/classify`. Starlette's `request.form()` keeps an uploaded file in a `SpooledTemporaryFile` that moves to a file on disk above 1 MB (`MultiPartParser.spool_max_size`). PDFs of an AGB can be larger, and uploaded documents must never touch the disk.
+- **Cause:** the default spool size is a server-wide trade-off for large uploads, not a privacy choice.
+- **Fix:** `app/server.py` parses the multipart body itself with Starlette's `MultiPartParser`, sets its spool size above the 10 MB upload limit (so the file stays in memory) and counts bytes while streaming, so an oversized upload is cut off early.
+- **Lesson:** "never stored on disk" has to be checked in the framework's upload handling, not only in our own code.
+
+### 2026-12-20: Mantine 9 renamed the Grid spacing prop
+
+- **Area:** UI
+- **Symptom:** `npm run build` failed in `tsc`: `Property 'gutter' does not exist on type ... GridProps`.
+- **Cause:** Mantine 9 uses `gap` (and `rowGap` / `columnGap`) on `Grid`; `gutter` is the Mantine 7/8 name.
+- **Fix:** `<Grid gap="xl">` in `frontend/src/ResultView.tsx`.
+- **Lesson:** check the installed version's `.d.ts` files rather than older examples; the type-check in `npm run build` catches these.
+
 ### 2026-12-20: Notebook 04 first ran on an outdated merged dataset
 
 - **Area:** data

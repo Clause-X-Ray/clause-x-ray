@@ -1,0 +1,26 @@
+# Keep the build context small and free of private or generated files.
+.git
+.worktrees
+.venv
+**/__pycache__
+.pytest_cache
+.ruff_cache
+
+# Secrets and private notes (.env files in any folder, e.g. frontend/.env.local)
+.env
+**/.env*
+PROJECT-BRIEF.md
+PROGRESS.md
+CLAUDE*.md
+
+# Data, models and outputs (the model is mounted at run time, see compose.yaml)
+data
+models
+logs
+runs
+reports
+notebooks
+
+# Frontend build artefacts: rebuilt inside the image
+frontend/node_modules
+frontend/dist

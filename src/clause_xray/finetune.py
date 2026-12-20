@@ -354,6 +354,29 @@ def _predict_proba(
     return probs
 
 
+def load_model(model_dir: Path | str):
+    """Load a saved ``best/`` model and its tokenizer, on the GPU if there is one.
+
+    Returns ``(tokenizer, model, device)`` with the model in eval mode. Shared by
+    :func:`predict_texts` (one call, one load) and the app (``app/classifier.py``), which
+    loads once at startup and predicts many times.
+    """
+    import torch
+    from transformers import AutoModelForSequenceClassification
+
+    quiet_hf()
+    model_dir = str(model_dir)
+    start = time.time()
+    config = load_config(model_dir)
+    tok = load_tokenizer(model_dir, config)
+    model = AutoModelForSequenceClassification.from_pretrained(model_dir, config=config)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    model.to(device)
+    model.eval()
+    log.info("loaded model from %s on %s in %.0fs", model_dir, device.type, time.time() - start)
+    return tok, model, device
+
+
 def predict_texts(
     model_dir: Path | str,
     texts: pd.Series | list[str],
@@ -372,18 +395,8 @@ def predict_texts(
     topic. The runner-up matters for review: a small gap between the two means the clause sits
     on a topic boundary.
     """
-    import torch
-    from transformers import AutoModelForSequenceClassification
-
-    quiet_hf()
     model_dir = str(model_dir)
-    start = time.time()
-    config = load_config(model_dir)
-    tok = load_tokenizer(model_dir, config)
-    model = AutoModelForSequenceClassification.from_pretrained(model_dir, config=config)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model.to(device)
-    log.info("loaded model from %s on %s in %.0fs", model_dir, device.type, time.time() - start)
+    tok, model, device = load_model(model_dir)
     texts = list(texts)
     enc = tok(texts, truncation=True, max_length=max_length)
     encodings = [{k: enc[k][i] for k in enc} for i in range(len(texts))]
