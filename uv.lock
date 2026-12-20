@@ -391,6 +391,7 @@ app = [
     { name = "uvicorn" },
 ]
 build = [
+    { name = "pillow" },
     { name = "pyinstaller" },
 ]
 collect = [
@@ -439,7 +440,10 @@ app = [
     { name = "python-multipart", specifier = ">=0.0.37" },
     { name = "uvicorn", specifier = ">=0.58.0" },
 ]
-build = [{ name = "pyinstaller", specifier = ">=6.22.3" }]
+build = [
+    { name = "pillow", specifier = ">=13.0.0" },
+    { name = "pyinstaller", specifier = ">=6.22.3" },
+]
 collect = [{ name = "trafilatura", specifier = ">=2.4.0" }]
 desktop = [
     { name = "onnxruntime", specifier = ">=1.32.0" },

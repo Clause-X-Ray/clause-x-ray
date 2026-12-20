@@ -319,3 +319,22 @@ def test_log_files_are_capped(tmp_path):
     lg.handlers.clear()
     lg.propagate = True
     assert len(list(tmp_path.glob("*-desktop.log"))) == 3
+
+
+def test_release_model_source_refuses_placeholders_and_branches(tmp_path):
+    """The release build must fail clearly until the model is pinned (repo, commit, SHA-256)."""
+    import importlib.util
+
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location("fetch_release_model", root / "scripts" / "fetch_release_model.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    with pytest.raises(SystemExit, match="placeholders"):
+        mod.load_config()  # the committed file, until the model is published
+    cfg = {"repo": "someone/model", "revision": "main", "files": {"model.int8.onnx": "ab" * 32}}
+    (tmp_path / "src.json").write_text(json.dumps(cfg), encoding="utf-8")
+    with pytest.raises(SystemExit, match="40-character"):
+        mod.load_config(tmp_path / "src.json")
+    cfg["revision"] = "0" * 40
+    (tmp_path / "src.json").write_text(json.dumps(cfg), encoding="utf-8")
+    assert mod.load_config(tmp_path / "src.json")["repo"] == "someone/model"

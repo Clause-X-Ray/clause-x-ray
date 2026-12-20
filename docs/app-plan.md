@@ -9,7 +9,7 @@ The app is built in steps. Each step is small enough to review on its own, and l
 | 1 | Upload a shop AGB, see it classified and jump to the important parts; download button | gbert-base (done) | in progress |
 | 2 | Other AGB types: services, subscriptions, platforms | new topics (topic judge, notebook 05; frozen-encoder head) | planned |
 | 3 | "Read carefully" highlights and personal notes | a validated risk signal (`void` in AGB-DE is weak) | planned |
-| 4 | Downloadable offline desktop app (Windows, Linux) | steps 1-2, ONNX export | planned |
+| 4 | Downloadable offline desktop app (Windows first, then Linux) | step 1, ONNX export, code signing | in progress (built, not released) |
 | 5 | Free public web version | step 1 (5a), ONNX export (5b) | planned |
 | 6 | Demo embedded in the author's website (omartra.de) | 5a (option a), 5b (option b) | planned |
 | 7 | Small local AI assistant (LFM) in the desktop app | step 4 | planned |
@@ -30,7 +30,7 @@ The app is built in steps. Each step is small enough to review on its own, and l
 - **Model:** the fine-tuned gbert-base (`models/gbert-base-seed43/`, chosen by validation in notebook 03), loaded once at startup and run on CPU.
 - **Clause splitting:** `collect.extract.split_clauses`, the splitter already used for the collected AGB (titles from headings, one clause per paragraph, as in AGB-DE).
 - **Frontend:** React + TypeScript + Vite + [Mantine](https://mantine.dev) in `frontend/`. Mantine was chosen for a complete set of sober components (dropzone, tabs, badges, scroll areas) that need little custom styling.
-- **Desktop (step 4):** Tauri wraps the same frontend; the model runs as ONNX in a bundled local service.
+- **Desktop (step 4):** pywebview shows the same frontend in a native window (Edge WebView2); the FastAPI backend runs in the same process with the int8 ONNX model (onnxruntime, no PyTorch); PyInstaller packages it. See step 4 for why not Tauri.
 
 ---
 
@@ -104,12 +104,16 @@ Mark the parts a person should read slowly or write down: cancellation deadlines
 - **Model work first:** AGB-DE's `void` label is weak (no published approach above F1 0.54), so a risk signal must be validated before it is shown. Options: simple rules on found topics and numbers (deadlines, amounts), or an LLM labeller measured against AGB-DE first.
 - **App:** a "Read carefully" marker with a short reason, always labelled as a hint, never as a legal judgement. Personal notes per clause, kept on the device and exportable.
 
-## Step 4: offline desktop app (planned)
+## Step 4: offline desktop app (in progress: built, not released)
 
-- Export gbert to ONNX with int8 quantization and re-check accuracy and speed.
-- Package with Tauri: the frontend plus a local service with the ONNX model. Windows installer and Linux AppImage.
-- Prove "offline": a visible "0 external requests" status and a test with the network disabled.
-- The download page then points to the release files.
+Built for Windows (2026-12-20); how to build and run, system requirements and the release checklist are in [app.md](app.md#desktop-app-windows).
+
+- **Model:** `clause-xray export-onnx` exports gbert to ONNX and quantizes it to int8 (dynamic quantization, onnxruntime); `clause-xray eval-onnx` compares PyTorch, ONNX fp32 and int8 on the AGB-DE test split (accuracy, macro-F1, agreement with PyTorch, ms per clause, size). The app runs it with onnxruntime and the `tokenizers` library, with the same tokenizer file, truncation (512) and batching as the PyTorch path; tests check identical token ids and identical labels for fp32. **Open:** the export and the comparison on the real model are still to be run.
+- **Window and packaging: pywebview + PyInstaller instead of Tauri.** Tauri needs a Rust toolchain and the MSVC build tools on the build machine, and a separate way to bundle and start the Python model service (a sidecar). pywebview reuses the existing Python backend as it is: one process, uvicorn in a thread on a random loopback port, the window shows it, closing the window stops it. Trade-offs: a bigger download (Python, numpy, pandas and onnxruntime are bundled: about 140 MB without the model, Tauri's own shell is a few MB) and a start time of a few seconds instead of under one; in return no second language, one code path for Docker, `serve` and desktop, and the build runs with `uv` alone. PyInstaller one-folder (not one-file: faster start, fewer antivirus false positives), zipped as a portable release, plus an optional Inno Setup installer.
+- **Offline proof:** a network guard in the app's process allows loopback only and counts blocked attempts; a test starts the app as packaged with the guard and an independent connection spy and classifies a sample; the built exe's `--self-test` reports the measured number of external connection attempts (0). The UI does not show a "0 external requests" badge yet: it would need a new field in `/api/health` and a frontend change; the measured number is in the self-test log.
+- **Code signing via the SignPath Foundation** (user decision 2026-12-20): free for open-source projects; Windows then shows SignPath Foundation as the publisher. Prerequisites: public repository, OSI licence for the code (Apache-2.0), the fully automated build in GitHub Actions (`.github/workflows/release-windows.yml`, signing steps prepared but disabled), MFA on GitHub and SignPath, the application to SignPath, and the [code signing policy](code-signing-policy.md). **The Windows app is released signed only:** v0.1.0 ships without a desktop download; the desktop app follows in a later version once signing is approved. No unsigned build is published (the workflow keeps unsigned builds as test artifacts).
+- **The download page** then points to the release files (`WINDOWS_RELEASE_URL` in `frontend/src/links.ts`).
+- **Linux** (AppImage) later: the same Python code runs there (pywebview uses GTK/WebKit), but it needs its own build and test machine.
 
 ## Step 5: free public web version (planned)
 

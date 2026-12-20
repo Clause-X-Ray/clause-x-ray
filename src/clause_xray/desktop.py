@@ -356,20 +356,33 @@ def run_window(model_dir: Path, frontend_dir: Path, log_dir: Path) -> int:
         text_select=True,
         zoomable=True,
     )
+    window.events.shown += lambda: log.info("Window shown after %.1fs", time.perf_counter() - T0)
     state: dict = {}
 
-    def boot() -> None:
+    def start_backend() -> None:
+        # Runs while pywebview sets up the window and WebView2 (seconds on a cold start):
+        # importing FastAPI and onnxruntime and loading the model overlap with that instead
+        # of following it.
         try:
-            app = build_app(model_dir, frontend_dir)
-            state["server"] = LocalServer(app).start()
+            state["server"] = LocalServer(build_app(model_dir, frontend_dir)).start()
+        except Exception as e:  # noqa: BLE001 - reported in the window by boot()
+            state["error"] = e
+
+    backend = threading.Thread(target=start_backend, name="backend", daemon=True)
+    backend.start()
+
+    def boot() -> None:
+        backend.join()
+        if "server" in state:
             window.load_url(state["server"].url)
             log.info("Ready after %.1fs (window shows the app)", time.perf_counter() - T0)
-        except Exception as e:  # noqa: BLE001 - shown in the window instead of a silent hang
-            _safe_excepthook(type(e), e, e.__traceback__)
-            message = str(e) if isinstance(e, FileNotFoundError) else "Ein interner Fehler ist aufgetreten."
-            import html
+            return
+        e = state["error"]
+        _safe_excepthook(type(e), e, e.__traceback__)
+        message = str(e) if isinstance(e, FileNotFoundError) else "Ein interner Fehler ist aufgetreten."
+        import html
 
-            window.load_html(ERROR_HTML.format(message=html.escape(message), log_dir=html.escape(str(log_dir))))
+        window.load_html(ERROR_HTML.format(message=html.escape(message), log_dir=html.escape(str(log_dir))))
 
     # private_mode (pywebview's default, set explicitly): no cookies, cache or local storage
     # survive the session. storage_path keeps WebView2's profile folder in our app data

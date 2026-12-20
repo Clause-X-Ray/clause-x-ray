@@ -20,6 +20,37 @@ Newest entries on top. Copy the template below for each new entry.
 
 <!-- Entries go below this line -->
 
+### 2026-12-20: Desktop window took 10-15 s to show the app
+
+- **Area:** packaging
+- **Symptom:** the first packaged builds logged "Ready after 9.5s" and "15.1s"; most of it passed between "WebView2 runtime ..." and "Load model".
+- **Cause:** the backend (importing FastAPI, pandas and onnxruntime, loading the model, starting uvicorn) only started in pywebview's start callback, i.e. after the window, .NET (pythonnet) and WebView2 had come up. The two waits added up.
+- **Fix:** `desktop.run_window` starts the backend in its own thread before `webview.start`; the callback only waits for it and loads the URL. Measured afterwards with the tiny model: 2.2 s, 3.0 s, 6.9 s.
+- **Lesson:** measure the packaged app's start from the log with timestamps per step; overlapping independent start-up work is the cheapest speed-up.
+
+### 2026-12-20: int8 test on a random tiny BERT flipped between pass and fail
+
+- **Area:** export
+- **Symptom:** `test_onnx_int8_is_close_to_pytorch` (same top topic as PyTorch on >= 90% of clauses) failed in one run and passed in the next.
+- **Cause:** a randomly initialised model is undecided: its top two topics are often a few hundredths apart, and int8 rounding (max. probability error ~0.02) can legitimately swap them. The tiny tokenizer's vocabulary is also not identical between runs (ties in the WordPiece trainer), so the inputs changed slightly.
+- **Fix:** the test now requires all probabilities within 0.05 and the same top topic only where PyTorch's lead is larger than twice the measured error. How often the real model's decisions change is measured by `clause-xray eval-onnx`, not by a unit test.
+- **Lesson:** agreement thresholds belong to evaluations on real models; unit tests on random models should check error bounds.
+
+### 2026-12-20: ONNX quantization left 185 KB "<uuid>.data" files in the repo root
+
+- **Area:** export
+- **Symptom:** after the first export runs, two files like `9d60aafd-fc9b-11f1-ba60-ec49a798ec23.data` sat in the working directory and ended up in a commit (removed before it left the branch). With the real model they would have been about 440 MB each. The same runs logged `Pre-processing before quantization failed (Exception: Incomplete symbolic shape inference)`.
+- **Cause:** onnxruntime's `quant_pre_process` writes intermediate models with external weight files into the current directory; when symbolic shape inference fails half way (it does not complete on exported BERTs with a dynamic sequence axis) those files are not cleaned up.
+- **Fix:** `onnx_export.quantize_int8` runs pre-processing and quantization inside a temporary working directory, and pre-processing uses `skip_symbolic_shape=True` (ONNX shape inference and graph optimizations still run). The test fixture exports from an empty folder and asserts it stays empty.
+- **Lesson:** run third-party tools that write intermediate files in a temporary directory, and check `git status` before every commit for files nobody meant to create.
+
+### 2026-12-20: Licence collection failed: `PackagePath.read_text()` has no `errors`
+
+- **Area:** packaging
+- **Symptom:** `scripts/build_desktop.py` stopped after PyInstaller with `TypeError: PackagePath.read_text() got an unexpected keyword argument 'errors'`.
+- **Cause:** `importlib.metadata.PackagePath.read_text` only takes `encoding`.
+- **Fix:** read the file through its real path: `Path(f.locate()).read_text(encoding="utf-8", errors="replace")`.
+
 ### 2026-12-20: Labeller review: daily quota as errors, subset overwrite, stale answers, cap only in the notebook
 
 - **Area:** API | data

@@ -1,0 +1,12 @@
+{
+  "_comment": "Where the release build gets the int8 ONNX model (scripts/fetch_release_model.py). The ONNX model is not published yet: after uploading the output of `clause-xray export-onnx` to this Hub repo, fill in revision (a commit hash, not a branch) and the SHA-256 of each file.",
+  "repo": "clause-x-ray/gbert-base-agb-onnx",
+  "revision": "REPLACE-ME-with-a-40-character-commit-hash",
+  "files": {
+    "model.int8.onnx": "REPLACE-ME-sha256",
+    "config.json": "REPLACE-ME-sha256",
+    "tokenizer.json": "REPLACE-ME-sha256",
+    "tokenizer_config.json": "REPLACE-ME-sha256",
+    "export.json": "REPLACE-ME-sha256"
+  }
+}
