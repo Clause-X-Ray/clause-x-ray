@@ -25,9 +25,8 @@ document does not look like shop AGB.
 
 | Version | Where your text goes | Status |
 |---|---|---|
+| In the browser (web version) | Stays in your browser. The model (about 110 MB) is downloaded once from Hugging Face when you click the download button, then kept in the browser | First public release |
 | Run it locally (Docker or Python) | Stays on your computer | Available, see below |
-| Hosted, on a [Hugging Face Space](https://huggingface.co/spaces/clause-x-ray/clause-x-ray) | Sent to the Space and processed there; not stored or logged by the app | First public release |
-| In the browser | Stays in your browser; the model is downloaded once from Hugging Face | Planned |
 | Windows desktop app | Stays on your computer, works offline | Planned, released only once it is code-signed |
 
 ## Run it locally

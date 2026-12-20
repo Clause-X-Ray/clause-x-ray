@@ -1,9 +1,12 @@
 # Deploy the hosted version to a Hugging Face Space
 
-The public web version (app plan step 5a) is the normal app in `hosted` mode, running as a
-Docker Space on free CPU hardware. Text entered there is sent to the Space and processed
-there; the app shows a consent dialog and says so. The in-browser version (5b) replaces it
-later.
+**Not in use (2026-12-20):** Docker Spaces need a paid Hugging Face plan, so the public
+version is the in-browser build on Vercel ([deploy-vercel.md](deploy-vercel.md)). This setup is
+kept for a later paid Space; its workflow only runs when started by hand.
+
+The hosted version (app plan step 5a) is the normal app in `hosted` mode, running as a
+Docker Space. Text entered there is sent to the Space and processed there; the app shows a
+consent dialog and says so.
 
 How it fits together:
 
@@ -13,8 +16,8 @@ How it fits together:
   (`deploy/hf-space/README.md`). The Space builds the last stage of the `Dockerfile`
   (`space`), which downloads the model from the model repo at build time and runs
   `clause-xray serve` on port 7860 with `CLAUSE_XRAY_DEPLOYMENT=hosted`.
-- **CI/CD** `.github/workflows/deploy-space.yml`: every push to main that changes the app runs
-  ruff, the tests and the frontend build, then deploys that commit to the Space.
+- **Deploy** `.github/workflows/deploy-space.yml` (manual only): runs ruff, the tests and the
+  frontend build, then deploys that commit to the Space.
 
 ## One-time setup
 
@@ -43,14 +46,14 @@ How it fits together:
        uv run --group app --group encoder clause-xray deploy-space            # dry run: runs/hf-space/
        uv run --group app --group encoder clause-xray deploy-space --upload
 
-   The first upload creates the Space (Docker, free CPU). The build takes about 10 minutes
+   The first upload creates the Space (Docker). The build takes about 10 minutes
    (PyTorch CPU wheels, frontend build, model download).
 6. **Check.** Open the Space page and the direct URL (`https://clause-x-ray-clause-x-ray.hf.space`):
    the consent dialog appears, `/api/health` reports `"deployment": "hosted"`.
 
 ## Later updates
 
-Push to main; the workflow tests and deploys. To change the model, upload a new version with
+Run the workflow "Deploy Space (manual)" by hand. To change the model, upload a new version with
 `publish-model --upload`, then rebuild the Space (Settings, Factory rebuild). To pin the
 model to one revision, set the Space variable `MODEL_REVISION` to a commit of the model repo.
 

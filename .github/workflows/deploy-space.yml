@@ -1,27 +1,15 @@
-# Continuous deployment of the hosted web version to the Hugging Face Space.
+# Deployment of the hosted (server) version to a Hugging Face Space. MANUAL ONLY.
 #
-# On every push to main that changes the app (and on manual start): run the tests and the
-# frontend build, then upload this commit's app sources to the Space, which rebuilds itself
+# Not in use: Docker Spaces need a paid Hugging Face plan (2026), so the public version is the
+# in-browser build on Vercel (ci.yml). Kept for a later paid Space. Started by hand, it runs
+# the checks and uploads this commit's app sources to the Space, which rebuilds itself
 # (Dockerfile, last stage "space"). See docs/deploy-hf-space.md.
 #
-# Needs the repository secret HF_TOKEN: a Hugging Face token with write access to the Space
-# (a fine-grained token limited to that repo is enough). Without the secret the deploy step
-# is skipped, so forks and a fresh setup only run the checks.
-name: Deploy Space
+# Needs the secret HF_TOKEN in the environment hf-space: a Hugging Face token with write
+# access to the Space. Without it the deploy step is skipped.
+name: Deploy Space (manual)
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "src/**"
-      - "frontend/**"
-      - "tests/**"
-      - "Dockerfile"
-      - ".dockerignore"
-      - "pyproject.toml"
-      - "uv.lock"
-      - "deploy/hf-space/**"
-      - ".github/workflows/deploy-space.yml"
   workflow_dispatch:
 
 permissions:
