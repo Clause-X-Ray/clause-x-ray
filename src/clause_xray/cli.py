@@ -19,6 +19,10 @@ shop, but may download the public AGB-DE CSV for the overlap flags.
 ``build-merged`` joins cleaned AGB-DE and the filtered collected clauses into one dataset in
 data/merged/ (gitignored), see ``clause_xray.merged``.
 
+``judge`` (needs ``uv sync --group judge`` and GEMINI_API_KEY) scores AGB-DE test and the
+collected clauses against the 22 topics + "other" with Gemini Decision 2, see
+``clause_xray.judge``. Resumable: run it again to continue; notebook 05 reads its CSVs.
+
 Progress goes to the terminal via logging; a full DEBUG log of every run is written to logs/.
 """
 
@@ -141,6 +145,18 @@ def cmd_build_merged(args: argparse.Namespace) -> int:
     from clause_xray import merged
 
     merged.build(collected_dir=args.collected, out_dir=args.out)
+    return 0
+
+
+def cmd_judge(args: argparse.Namespace) -> int:
+    from clause_xray import judge
+
+    out_dir = args.out or data.REPO_ROOT / "data" / "merged"
+    for name in args.set:
+        with step(f"judge {name}"):
+            judge.judge_clauses(
+                judge.load_set(name), out_dir, name, limit=args.limit, retry_errors=args.retry_errors
+            )
     return 0
 
 
@@ -296,6 +312,22 @@ def main(argv: list[str] | None = None) -> int:
         "--out", type=Path, default=None, help="output folder (default data/merged)"
     )
     bm.set_defaults(func=cmd_build_merged)
+
+    jg = sub.add_parser(
+        "judge",
+        help="score clauses against the 22 topics + 'other' with Gemini Decision 2 (resumable)",
+    )
+    jg.add_argument(
+        "--set",
+        nargs="+",
+        choices=["agb-test", "collected"],
+        default=["agb-test", "collected"],
+        help="which clauses to judge (default: both, AGB-DE test first)",
+    )
+    jg.add_argument("--limit", type=int, default=None, help="judge at most N new clauses per set (pilot)")
+    jg.add_argument("--retry-errors", action="store_true", help="judge clauses that failed before again")
+    jg.add_argument("--out", type=Path, default=None, help="output folder (default data/merged)")
+    jg.set_defaults(func=cmd_judge)
 
     args = p.parse_args(argv)
     log_path = setup_logging(
