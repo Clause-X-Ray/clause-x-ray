@@ -3,7 +3,7 @@
 Where this fits: :mod:`server` calls :func:`extract_text` for a file upload, then
 :func:`analyse` with the text and the loaded classifier. The steps are
 
-    file bytes -> text (.txt decoded, .pdf via pypdf)
+    file bytes -> text (.txt decoded, .pdf via pypdf without headers, footers, page breaks)
     text -> clauses (``collect.extract.split_clauses``, AGB-DE granularity)
     clauses -> model input (same text steps as training, see :func:`model_input`)
     probabilities -> clauses with topic, runner-up and "unsure" flag
@@ -15,9 +15,12 @@ timings (privacy rule of the app, see ``docs/app-plan.md``).
 
 from __future__ import annotations
 
+import codecs
 import io
 import logging
+import re
 import time
+from collections import Counter
 from typing import Any
 
 import numpy as np
@@ -59,12 +62,131 @@ def check_text(text: str) -> str:
     return text
 
 
+# Share of U+0000 / U+FFFD characters above which a decoded .txt is taken as wrongly decoded
+# or binary: a real text file has none or a stray one, a misread file has them everywhere.
+MAX_BAD_CHAR_SHARE = 0.01
+# Share of NUL bytes that marks UTF-16 without a BOM: ASCII-range text in UTF-16 has a NUL in
+# every second byte (50%); umlauts and other letters lower that, so the bar is well below.
+UTF16_NUL_SHARE = 0.2
+
+
+def decode_txt(data: bytes) -> str:
+    """Text of a ``.txt`` upload: UTF-16 (BOM or NUL pattern), UTF-8, else Windows-1252.
+
+    Why UTF-16 first: Windows PowerShell 5.1 writes UTF-16 LE with ``Out-File`` and ``>``, and
+    Notepad's "Unicode" is the same. Decoded as Windows-1252 such a file is every letter
+    followed by NUL ("G e l t u n g ..."), which would be classified as garbage clauses
+    without any error. A file that still decodes to many NUL / replacement characters is
+    rejected with a message instead of being classified.
+    """
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        text = data.decode("utf-16", errors="replace")  # the BOM tells the byte order
+    elif data.count(0) >= UTF16_NUL_SHARE * len(data):
+        # No BOM: the NULs are the high bytes of Latin letters. In little endian they sit
+        # at odd positions ("G\0e\0"), in big endian at even ones.
+        odd = data[1::2].count(0)
+        even = data[0::2].count(0)
+        text = data.decode("utf-16-le" if odd >= even else "utf-16-be", errors="replace")
+    else:
+        try:
+            text = data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            # The usual encoding of German text files saved on Windows.
+            text = data.decode("cp1252", errors="replace")
+    bad = text.count("\x00") + text.count("\ufffd")
+    if bad > max(5, MAX_BAD_CHAR_SHARE * len(text)):
+        raise InputError(
+            "The text file could not be read: it is not plain text in a known encoding "
+            "(UTF-8, UTF-16 or Windows-1252). Save it as UTF-8 text or paste the text."
+        )
+    return text
+
+
+# Page furniture in PDFs. Only dashes and spaces may surround the number: "(1)" or "3." on
+# a line of its own is a paragraph or section number, not a page number.
+_PAGE_LABEL = re.compile(
+    r"^[-–—\s]*(?:seite|page|s\.)\s*\d+(?:\s*(?:von|of|/)\s*\d+)?[-–—\s]*$", re.IGNORECASE
+)
+# "2", "- 2 -", "2 / 5": dropped only at the top or bottom of a page (a bare number inside a
+# page can be part of a table or a wrapped line), while "Seite 2 von 5" goes anywhere.
+_BARE_PAGE_NUMBER = re.compile(r"^[-–—\s]*\d{1,3}(?:\s*/\s*\d{1,3})?[-–—\s]*$")
+# Header and footer lines are looked for among the first and last lines of each page only, so
+# a body line that happens to repeat (a short paragraph number, "Widerrufsbelehrung") stays.
+EDGE_LINES = 3
+# A line on at least this share of pages (and at least 3 pages) is a running header/footer.
+REPEAT_PAGE_SHARE = 0.5
+REPEAT_MIN_PAGES = 3
+REPEAT_MAX_CHARS = 150  # headers and footers are short; long lines are body text
+# Line-end hyphenation: "zumut-" + "bar ..." -> "zumutbar ...". Only before a lowercase
+# letter: "Online-" + "Shop" or "E-" + "Mail" keep their hyphen (an uppercase start means a
+# real compound or a list), and "Bild-" + "und Tonträger" is a word pair, not a split word.
+_HYPHEN_BREAK = re.compile(
+    r"(?<=[a-zäöüß])[-\u00ad]\n(?=[a-zäöüß])(?!(?:und|oder|bzw|sowie|als|bis)\b)"
+)
+
+
+def _furniture_key(line: str) -> str:
+    """Comparison key for header/footer lines: digits ignored, so "Seite 2 von 5" on page 2
+    and "Seite 3 von 5" on page 3 count as the same line."""
+    return re.sub(r"\d+", "#", " ".join(line.split())).lower()
+
+
+def pdf_pages_to_text(pages: list[str]) -> str:
+    """Join the text of PDF pages into one text that looks like the training text.
+
+    The model was trained on AGB-DE, whose text comes from web pages: no running headers or
+    footers, no page numbers, no hyphenation at line ends, no page breaks inside a sentence.
+    PDF text has all of these, and each one becomes a wrong clause or a broken word:
+
+    - lines that repeat at the top or bottom of most pages (running header/footer, compared
+      without digits) are dropped, and so are page-number lines;
+    - pages are joined with a single line break, not a blank line, so the clause splitter's
+      continuation rule (a line below an unfinished line continues it) merges a sentence
+      that runs over a page break;
+    - a word hyphenated at a line end is rejoined ("zumut-" + "bar" -> "zumutbar").
+    """
+    page_lines = [[ln.rstrip() for ln in page.splitlines()] for page in pages]
+
+    def edges(lines: list[str]) -> list[int]:
+        idx = [i for i, ln in enumerate(lines) if ln.strip()]
+        return sorted(set(idx[:EDGE_LINES] + idx[-EDGE_LINES:]))
+
+    repeated: set[str] = set()
+    if len(pages) >= REPEAT_MIN_PAGES:
+        counts: Counter[str] = Counter()
+        for lines in page_lines:
+            counts.update(
+                {_furniture_key(lines[i]) for i in edges(lines) if len(lines[i].strip()) <= REPEAT_MAX_CHARS}
+            )
+        need = max(REPEAT_MIN_PAGES, REPEAT_PAGE_SHARE * len(pages))
+        repeated = {k for k, n in counts.items() if n >= need}
+
+    kept_pages = []
+    dropped = 0
+    for lines in page_lines:
+        edge = set(edges(lines))
+        kept = []
+        for i, ln in enumerate(lines):
+            at_edge = i in edge
+            if (at_edge and (_furniture_key(ln) in repeated or _BARE_PAGE_NUMBER.match(ln))) or (
+                _PAGE_LABEL.match(ln.strip())
+            ):
+                dropped += 1
+                continue
+            kept.append(ln)
+        kept_pages.append("\n".join(kept).strip("\n"))
+    if dropped:
+        log.debug("Dropped %d header/footer/page-number lines from %d PDF pages", dropped, len(pages))
+    text = "\n".join(p for p in kept_pages if p.strip())
+    return _HYPHEN_BREAK.sub("", text)
+
+
 def extract_text(filename: str, data: bytes) -> str:
     """Text of an uploaded ``.txt`` or ``.pdf`` file, decided by the file name's suffix.
 
-    ``.txt``: UTF-8 (with or without BOM), else Windows-1252, the usual encoding of German
-    text files saved on Windows. ``.pdf``: the text layer of every page, via pypdf. Scanned
-    PDFs have no text layer and are rejected with a message instead of an empty result.
+    ``.txt``: see :func:`decode_txt`. ``.pdf``: the text layer of every page via pypdf,
+    cleaned of page furniture by :func:`pdf_pages_to_text`. Scanned PDFs have no text layer
+    and are rejected with a message instead of an empty result.
     """
     suffix = "." + filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
     if suffix not in ALLOWED_SUFFIXES:
@@ -72,29 +194,33 @@ def extract_text(filename: str, data: bytes) -> str:
     if not data:
         raise InputError("The file is empty.")
     if suffix == ".txt":
-        try:
-            return data.decode("utf-8-sig")
-        except UnicodeDecodeError:
-            return data.decode("cp1252", errors="replace")
+        return decode_txt(data)
     from pypdf import PdfReader
-    from pypdf.errors import DependencyError, PdfReadError
+    from pypdf.errors import DependencyError, PyPdfError
 
-    locked = InputError("The PDF is password-protected. Save it without a password first.")
     try:
         reader = PdfReader(io.BytesIO(data))
         # Many published PDFs are "encrypted" only with an owner password (no editing) and
         # open with an empty user password; only a real user password stops us.
         if reader.is_encrypted and not reader.decrypt(""):
-            raise locked
+            raise InputError("The PDF is password-protected. Save it without a password first.")
         pages = [page.extract_text() or "" for page in reader.pages]
     except DependencyError as e:
-        # AES-encrypted PDFs need the optional `cryptography` package, which we do not ship.
-        raise locked from e
-    except (PdfReadError, ValueError, KeyError, TypeError) as e:
-        # pypdf raises several error types on damaged files; the type is enough for the log.
+        # AES-encrypted PDFs need the optional `cryptography` package, which we do not ship,
+        # even when they open without a password.
+        log.warning("Could not read an uploaded PDF (%s)", type(e).__name__)
+        raise InputError(
+            "This PDF is encrypted, and encrypted PDFs are not supported yet. Copy the text "
+            "into the text field, or save the PDF again without encryption."
+        ) from e
+    except (PyPdfError, ValueError, KeyError, TypeError, NotImplementedError, RecursionError) as e:
+        # Damaged or unusual files: pypdf raises PdfReadError, ParseError, LimitReachedError
+        # (all PyPdfError), NotImplementedError for unsupported stream filters, and deeply
+        # nested objects can hit the recursion limit. The type is enough for the log; the
+        # message may quote the file's content.
         log.warning("Could not read an uploaded PDF (%s)", type(e).__name__)
         raise InputError("The PDF could not be read. Is it a valid PDF file?") from e
-    text = "\n\n".join(pages)
+    text = pdf_pages_to_text(pages)
     if not text.strip():
         raise InputError(
             "The PDF has no text layer (probably a scan). Copy the text into the text field "
@@ -125,7 +251,8 @@ def analyse(text: str, classifier: Classifier) -> dict[str, Any]:
     """Split ``text`` into clauses, classify them and build the overview.
 
     Returns a JSON-ready dict: ``clauses`` (document order), ``groups`` (overview order, with
-    counts and the first clause of each), ``missing_topics`` (completeness list),
+    counts, unsure counts and the first clause of each), ``missing_topics`` (completeness
+    list; each with the first unsure clause of that topic, or None),
     ``topic_labels``, ``unsure_threshold``, ``stats`` and ``model``. Raises
     :class:`InputError` for empty or oversized text or text without clauses.
     """
@@ -174,18 +301,29 @@ def analyse(text: str, classifier: Classifier) -> dict[str, Any]:
                 "topics": list(g.topics),
                 "read_first": g.read_first,
                 "count": len(members),
+                # Counts and jump targets include unsure clauses (they are in the document
+                # and may well be about the topic); the UI says so when all of them are.
+                "unsure_count": sum(c["unsure"] for c in members),
                 "first_clause_id": members[0]["id"] if members else None,
             }
         )
 
     # Found = at least one clause with this topic at >= the threshold: an unsure guess is
-    # not evidence that the AGB covers the topic.
+    # not evidence that the AGB covers the topic. But it is not nothing either: the UI would
+    # otherwise list "Withdrawal (1 clause)" under Read first and "No clause about withdrawal
+    # found" under Not found for the same clause. So a missing topic names its first unsure
+    # match, and the UI says "only an unsure match found" with a link to it.
     found = {c["topic"] for c in clauses if not c["unsure"]}
+    first_unsure: dict[str, int] = {}
+    for c in clauses:
+        if c["unsure"]:
+            first_unsure.setdefault(c["topic"], c["id"])
     missing = [
         {
             "topic": t,
             "label": topics.TOPIC_LABELS[t],
             "group": topics.TOPIC_TO_GROUP[t],
+            "unsure_match_clause_id": first_unsure.get(t),
         }
         for t in topics.EXPECTED_TOPICS
         if t not in found

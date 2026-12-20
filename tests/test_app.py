@@ -8,6 +8,7 @@ the sample text.
 from __future__ import annotations
 
 import logging
+import tempfile
 
 import numpy as np
 import pytest
@@ -81,21 +82,36 @@ def client(fake: FakeClassifier) -> TestClient:
 
 def make_pdf(lines: list[str]) -> bytes:
     """A minimal one-page PDF with one text line per entry (ASCII, Helvetica)."""
+    return make_multipage_pdf([lines])
+
+
+def make_multipage_pdf(pages: list[list[str]], footers: list[str] | None = None) -> bytes:
+    """A minimal PDF, one page per entry, one text line per string (ASCII, Helvetica).
+
+    ``footers``: optional text drawn near the bottom of each page, after the body, the way
+    real PDFs put running footers and page numbers.
+    """
 
     def esc(s: str) -> str:
         return s.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
-    content = "BT /F1 10 Tf 14 TL 50 780 Td " + " ".join(f"({esc(line)}) Tj T*" for line in lines) + " ET"
+    n = len(pages)
+    # Objects: 1 catalog, 2 pages, 3 font, then per page: page object, content stream.
+    kids = " ".join(f"{4 + 2 * i} 0 R" for i in range(n))
     objects = [
         "<< /Type /Catalog /Pages 2 0 R >>",
-        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        (
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
-            "/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>"
-        ),
+        f"<< /Type /Pages /Kids [{kids}] /Count {n} >>",
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-        f"<< /Length {len(content)} >>\nstream\n{content}\nendstream",
     ]
+    for i, lines in enumerate(pages):
+        content = "BT /F1 10 Tf 14 TL 50 780 Td " + " ".join(f"({esc(line)}) Tj T*" for line in lines) + " ET"
+        if footers:
+            content += f" BT /F1 8 Tf 50 30 Td ({esc(footers[i])}) Tj ET"
+        objects.append(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            f"/Resources << /Font << /F1 3 0 R >> >> /Contents {5 + 2 * i} 0 R >>"
+        )
+        objects.append(f"<< /Length {len(content)} >>\nstream\n{content}\nendstream")
     out = b"%PDF-1.4\n"
     offsets = []
     for i, obj in enumerate(objects, start=1):
@@ -174,6 +190,135 @@ def test_other_file_types_are_rejected(client: TestClient):
 
 
 # ---------------------------------------------------------------------------
+# PDF artefacts and text encodings
+# ---------------------------------------------------------------------------
+
+THREE_PAGES = [
+    [
+        "1. Geltungsbereich",
+        "Diese Bedingungen gelten fuer alle Bestellungen im Shop.",
+        "",
+        "2. Lieferung",
+        "Die Lieferung erfolgt innerhalb von drei Werktagen, sofern dies dem Kunden",
+    ],
+    [
+        "zumut-",
+        "bar ist und die Ware vorraetig ist.",
+        "",
+        "3. Zahlung",
+        "Die Zahlung erfolgt per Rechnung oder Bild-",
+        "und Tonkassette.",
+    ],
+    ["4. Haftung", "Wir haften nach den gesetzlichen Vorschriften."],
+]
+
+
+def test_pdf_headers_footers_page_breaks_and_hyphenation_are_repaired(client: TestClient):
+    footers = [f"Shop GmbH - AGB - Seite {i} von 3" for i in (1, 2, 3)]
+    pdf = make_multipage_pdf(THREE_PAGES, footers=footers)
+    r = client.post("/api/classify", files={"file": ("agb.pdf", pdf)}).json()
+    texts = [c["text"] for c in r["clauses"]]
+    # The running footer is gone, not turned into clauses or glued to a sentence.
+    assert not any("Seite" in t or "Shop GmbH" in t for t in texts), texts
+    # The sentence over the page break is one clause, and the split word is whole again.
+    assert texts[1] == (
+        "Die Lieferung erfolgt innerhalb von drei Werktagen, sofern dies dem Kunden "
+        "zumutbar ist und die Ware vorraetig ist."
+    )
+    # "Bild-" + "und ..." is a word pair: the hyphen stays.
+    assert texts[2] == "Die Zahlung erfolgt per Rechnung oder Bild- und Tonkassette."
+    assert [c["title"] for c in r["clauses"]] == [
+        "1. Geltungsbereich",
+        "2. Lieferung",
+        "3. Zahlung",
+        "4. Haftung",
+    ]
+
+
+def test_pdf_page_number_lines_are_dropped():
+    pages = [
+        "1. Geltungsbereich\nDiese Bedingungen gelten.\n- 1 -",
+        "Seite 2\n(1) Der Vertrag kommt zustande.\n2",
+    ]
+    text = analyse_mod.pdf_pages_to_text(pages)
+    assert text == (
+        "1. Geltungsbereich\nDiese Bedingungen gelten.\n(1) Der Vertrag kommt zustande."
+    )
+
+
+def test_pdf_hyphenation_keeps_real_compounds():
+    text = analyse_mod.pdf_pages_to_text(["Bestellung im Online-\nShop per E-\nMail und zumut-\nbar"])
+    assert text == "Bestellung im Online-\nShop per E-\nMail und zumutbar"
+
+
+@pytest.mark.parametrize(
+    "encoding,bom",
+    [("utf-16", b""), ("utf-16-le", b"\xff\xfe"), ("utf-16-be", b"\xfe\xff"), ("utf-16-le", b"")],
+)
+def test_utf16_txt_upload_is_decoded(client: TestClient, encoding: str, bom: bytes):
+    # Windows PowerShell 5.1 `Out-File` / `>` and Notepad "Unicode" write UTF-16 LE with BOM.
+    # ("utf-16" adds its own BOM; the others are given one explicitly or none at all.)
+    text = SAMPLE.replace("Gruenden", "Gründen")
+    data = bom + text.encode(encoding)
+    resp = client.post("/api/classify", files={"file": ("agb.txt", data)})
+    assert resp.status_code == 200, resp.text
+    r = resp.json()
+    check_sample_result(r)
+    assert "Gründen" in r["clauses"][2]["text"]
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        bytes(range(256)) * 50,  # binary file renamed to .txt
+        b"Geltung\x00\x00\x00\x00\x00\x00\x00\x00 der AGB\x00\x00\x00" * 200,  # NUL-heavy
+    ],
+)
+def test_garbage_txt_upload_is_rejected(client: TestClient, fake: FakeClassifier, data: bytes):
+    resp = client.post("/api/classify", files={"file": ("agb.txt", data)})
+    assert resp.status_code == 422
+    assert "could not be read" in resp.json()["detail"]
+    assert fake.inputs == []
+
+
+@pytest.mark.parametrize("error", ["LimitReachedError", "ParseError", "NotImplementedError", "RecursionError"])
+def test_pdf_library_errors_become_a_clean_json_error(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, error: str
+):
+    import builtins
+
+    import pypdf
+    import pypdf.errors
+
+    exc_type = getattr(pypdf.errors, error, None) or getattr(builtins, error)
+
+    def broken_reader(*args, **kwargs):
+        raise exc_type("limit reached in object Zebrafink")
+
+    monkeypatch.setattr(pypdf, "PdfReader", broken_reader)
+    resp = client.post("/api/classify", files={"file": ("agb.pdf", make_pdf(["x"]))})
+    assert resp.status_code == 422
+    assert resp.headers["content-type"].startswith("application/json")
+    assert "could not be read" in resp.json()["detail"]
+    assert "default-src 'self'" in resp.headers["content-security-policy"]
+
+
+def test_encrypted_pdf_needing_cryptography_says_not_supported(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    import pypdf
+    from pypdf.errors import DependencyError
+
+    def aes_reader(*args, **kwargs):
+        raise DependencyError("cryptography is required for AES algorithm")
+
+    monkeypatch.setattr(pypdf, "PdfReader", aes_reader)
+    resp = client.post("/api/classify", files={"file": ("agb.pdf", make_pdf(["x"]))})
+    assert resp.status_code == 422
+    assert "encrypted PDFs are not supported yet" in resp.json()["detail"]
+
+
+# ---------------------------------------------------------------------------
 # Empty and oversized input
 # ---------------------------------------------------------------------------
 
@@ -232,6 +377,70 @@ def test_text_over_the_limit_after_extraction_is_rejected(client: TestClient):
     assert resp.status_code == 413
 
 
+def test_oversized_json_body_is_rejected_by_content_length(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(server, "MAX_JSON_BYTES", 1000)
+    resp = client.post(
+        "/api/classify", content=b'{"text": "' + b"a" * 2000 + b'"}',
+        headers={"content-type": "application/json"},
+    )
+    assert resp.status_code == 413
+    assert "longer than" in resp.json()["detail"]
+
+
+def test_oversized_json_body_without_length_is_cut_off_while_streaming(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    # A generator body is sent chunked, without Content-Length: only the streaming check
+    # can stop it. (The test client may buffer the body itself, so this checks the limit,
+    # not how much the client sent.)
+    monkeypatch.setattr(server, "MAX_JSON_BYTES", 1000)
+
+    def body():
+        yield b'{"text": "'
+        for _ in range(50):
+            yield b"a" * 100
+        yield b'"}'
+
+    resp = client.post("/api/classify", content=body(), headers={"content-type": "application/json"})
+    assert resp.status_code == 413
+
+
+def test_multipart_content_type_is_case_insensitive(client: TestClient):
+    boundary = "zzBOUNDARYzz"
+    body = (
+        f"--{boundary}\r\n"
+        'Content-Disposition: form-data; name="file"; filename="agb.txt"\r\n'
+        "Content-Type: text/plain\r\n\r\n"
+    ).encode() + SAMPLE.encode() + f"\r\n--{boundary}--\r\n".encode()
+    resp = client.post(
+        "/api/classify",
+        content=body,
+        headers={"content-type": f"Multipart/Form-Data; boundary={boundary}"},
+    )
+    assert resp.status_code == 200, resp.text
+    check_sample_result(resp.json())
+
+
+def test_uploads_stay_in_memory(client: TestClient, monkeypatch: pytest.MonkeyPatch):
+    # Starlette keeps uploads in a SpooledTemporaryFile, which moves to disk ("rollover")
+    # above its size limit. A 3 MB file is above Starlette's default 1 MB: it must not roll over.
+    rolled = []
+
+    def no_rollover(self):
+        rolled.append(True)
+        raise AssertionError("upload written to disk")
+
+    monkeypatch.setattr(tempfile.SpooledTemporaryFile, "rollover", no_rollover)
+    data = ("Die Lieferung erfolgt schnell.\n" * 100_000).encode()[: 3 * 1024 * 1024]
+    resp = client.post("/api/classify", files={"file": ("agb.txt", data)})
+    # Parsed completely in memory; then rejected for its length, which is fine here.
+    assert rolled == []
+    assert resp.status_code == 413
+    assert "characters" in resp.json()["detail"]
+
+
 # ---------------------------------------------------------------------------
 # The result: groups, completeness, unsure marks, model input
 # ---------------------------------------------------------------------------
@@ -272,7 +481,12 @@ def test_completeness_list(client: TestClient):
         "prices",
         "arbitration",
     ]
-    assert r["missing_topics"][1] == {"topic": "delivery", "label": "Delivery", "group": "delivery"}
+    assert r["missing_topics"][1] == {
+        "topic": "delivery",
+        "label": "Delivery",
+        "group": "delivery",
+        "unsure_match_clause_id": None,
+    }
     assert r["expected_topics"] == list(topics.EXPECTED_TOPICS)
 
 
@@ -285,6 +499,37 @@ def test_unsure_topic_does_not_count_as_found(fake: FakeClassifier):
     r = analyse_mod.analyse("3. Widerrufsrecht\nSie koennen den Vertrag binnen 14 Tagen widerrufen.", fake)
     assert r["clauses"][0]["unsure"] is True
     assert "withdrawal" in [m["topic"] for m in r["missing_topics"]]
+
+
+def test_unsure_only_topic_is_flagged_not_contradicted(fake: FakeClassifier):
+    # The only withdrawal clause is unsure: the group counts it (Read first can jump to it),
+    # the completeness list keeps withdrawal as missing but names that clause, so the UI can
+    # say "only an unsure match found" instead of "no clause found".
+    def rows(texts):
+        return np.array(
+            [
+                fake._row("withdrawal", 0.45, "warranty", 0.3)
+                if "widerruf" in t.lower()
+                else fake._row("payment", 0.9, "prices", 0.05)
+                for t in texts
+            ]
+        )
+
+    fake.predict_proba = rows  # type: ignore[method-assign]
+    text = (
+        "1. Zahlung\nDie Zahlung erfolgt per Rechnung.\n\n"
+        "2. Widerrufsrecht\nSie koennen den Vertrag binnen 14 Tagen widerrufen."
+    )
+    r = analyse_mod.analyse(text, fake)
+    groups = {g["id"]: g for g in r["groups"]}
+    assert groups["withdrawal"]["count"] == 1
+    assert groups["withdrawal"]["unsure_count"] == 1
+    assert groups["withdrawal"]["first_clause_id"] == 1
+    assert groups["payment"]["unsure_count"] == 0
+    missing = {m["topic"]: m for m in r["missing_topics"]}
+    assert missing["withdrawal"]["unsure_match_clause_id"] == 1
+    assert missing["delivery"]["unsure_match_clause_id"] is None
+    assert "payment" not in missing
 
 
 def test_unsure_marking_and_runner_up(client: TestClient):
@@ -330,6 +575,45 @@ def test_text_is_not_logged(client: TestClient, caplog: pytest.LogCaptureFixture
     assert "Classified 4 clauses" in logged  # counts are logged ...
     for word in SECRET_WORDS:  # ... the text and the file name are not
         assert word not in logged
+
+
+def test_unhandled_error_gives_json_with_headers_and_logs_no_text(
+    fake: FakeClassifier, caplog: pytest.LogCaptureFixture
+):
+    caplog.set_level(logging.DEBUG)
+
+    def failing(texts):
+        # Like a real library error that quotes its input.
+        raise RuntimeError(f"cannot handle {texts[0]!r}")
+
+    fake.predict_proba = failing  # type: ignore[method-assign]
+    c = TestClient(server.create_app(fake, static_dir=None), raise_server_exceptions=False)
+    resp = c.post("/api/classify", json={"text": SAMPLE})
+    assert resp.status_code == 500
+    assert resp.headers["content-type"].startswith("application/json")
+    assert "went wrong" in resp.json()["detail"]
+    assert "default-src 'self'" in resp.headers["content-security-policy"]
+    assert resp.headers["x-content-type-options"] == "nosniff"
+    for word in SECRET_WORDS:
+        assert word not in resp.text
+    assert "Unhandled RuntimeError" in caplog.text
+    for word in (*SECRET_WORDS, "cannot handle"):
+        assert word not in caplog.text
+
+
+def test_error_responses_carry_security_headers(client: TestClient):
+    for resp in (
+        client.post("/api/classify", json={"text": ""}),  # InputError
+        client.get("/api/nope"),  # 404 from the router
+    ):
+        assert "default-src 'self'" in resp.headers["content-security-policy"]
+        assert resp.headers["referrer-policy"] == "no-referrer"
+
+
+def test_fastapi_telemetry_is_off(fake: FakeClassifier):
+    app = server.create_app(fake, static_dir=None)
+    config = app._telemetry  # private, but the only way to see what was configured
+    assert (config["tracing"], config["metrics"], config["logs"]) == (False, False, False)
 
 
 def test_health(client: TestClient):

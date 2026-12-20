@@ -66,7 +66,8 @@ cd frontend && npm run build      # type-check (tsc) and production build
 
 ## API
 
-- `POST /api/classify`: JSON `{"text": "..."}` or a multipart upload with a `file` field (`.txt` or `.pdf` with a text layer). Limits: 200,000 characters of text, 10 MB per file. Returns the clauses in document order (`id`, `title`, `text`, `topic`, `group`, `confidence`, `topic_2`, `confidence_2`, `unsure`), the topic groups with counts and first clause, the expected topics that were not found, topic labels, timings and the model name. Errors come back as `{"detail": "..."}` with a message meant for the user.
+- `POST /api/classify`: JSON `{"text": "..."}` or a multipart upload with a `file` field (`.txt` in UTF-8, UTF-16 or Windows-1252, or `.pdf` with a text layer). Limits: 200,000 characters of text, 10 MB per file. Returns the clauses in document order (`id`, `title`, `text`, `topic`, `group`, `confidence`, `topic_2`, `confidence_2`, `unsure`), the topic groups with counts, unsure counts and first clause, the expected topics that were not found (each with `unsure_match_clause_id`: the first clause given that topic below 50%, or `null`), topic labels, timings and the model name. Errors come back as `{"detail": "..."}` with a message meant for the user; an unexpected server error gives status 500 with a generic message, and the log names only the error type.
+- PDF text is cleaned before splitting: running headers and footers (lines repeated at the top or bottom of most pages) and page numbers are dropped, pages are joined so a sentence over a page break stays one clause, and words hyphenated at a line end are rejoined. Encrypted PDFs are not supported yet.
 - `GET /api/health`: model name, device, version, limits.
 
 ## Where things are

@@ -12,14 +12,16 @@ server only, so the "nothing leaves this computer" promise is enforced, not just
 
 from __future__ import annotations
 
+import json
 import logging
+import traceback
 from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
@@ -48,22 +50,60 @@ CSP = (
     "img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; "
     "base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
 )
+SECURITY_HEADERS = {
+    "Content-Security-Policy": CSP,
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
+# Generous bound on a JSON body: UTF-8 umlauts take two bytes and JSON escapes up to six
+# ("\u00e4"), so 6 bytes per character always fits MAX_TEXT_CHARS of text. The exact limit
+# is checked on the decoded text.
+MAX_JSON_BYTES = 6 * MAX_TEXT_CHARS
+TOO_LONG_TEXT = f"The text is longer than {MAX_TEXT_CHARS:,} characters. Upload one AGB at a time."
 
 
-async def _limited(stream: AsyncGenerator[bytes, None], limit: int) -> AsyncGenerator[bytes, None]:
-    """Pass the request body through, raising :class:`InputError` once it exceeds ``limit``.
+def _too_large_file() -> InputError:
+    return InputError(
+        f"The file is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB.", status_code=413
+    )
 
-    Checked while streaming, so an oversized upload is cut off early instead of being read
+
+async def _limited(
+    stream: AsyncGenerator[bytes, None], limit: int, error: InputError
+) -> AsyncGenerator[bytes, None]:
+    """Pass the request body through, raising ``error`` once it exceeds ``limit`` bytes.
+
+    Checked while streaming, so an oversized body is cut off early instead of being read
     into memory completely (the Content-Length header may be missing or wrong).
     """
     seen = 0
     async for chunk in stream:
         seen += len(chunk)
         if seen > limit:
-            raise InputError(
-                f"The file is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB.", status_code=413
-            )
+            raise error
         yield chunk
+
+
+def _declared_length(request: Request) -> int | None:
+    declared = request.headers.get("content-length", "")
+    return int(declared) if declared.isdigit() else None
+
+
+async def _read_json_text(request: Request) -> str:
+    """The ``text`` field of a JSON body, read with the size limit applied while streaming."""
+    declared = _declared_length(request)
+    if declared is not None and declared > MAX_JSON_BYTES:
+        raise InputError(TOO_LONG_TEXT, status_code=413)
+    error = InputError(TOO_LONG_TEXT, status_code=413)
+    body = b"".join([c async for c in _limited(request.stream(), MAX_JSON_BYTES, error)])
+    try:
+        payload = json.loads(body)
+    except ValueError as e:  # also UnicodeDecodeError
+        raise InputError('Send JSON {"text": "..."} or a file upload.', status_code=400) from e
+    text = payload.get("text") if isinstance(payload, dict) else None
+    if not isinstance(text, str):
+        raise InputError('Send JSON {"text": "..."} or a file upload.', status_code=400)
+    return text
 
 
 async def _read_upload(request: Request) -> tuple[str, bytes]:
@@ -74,7 +114,10 @@ async def _read_upload(request: Request) -> tuple[str, bytes]:
     upload limit keeps every upload in memory.
     """
     parser = MultiPartParser(
-        request.headers, _limited(request.stream(), MAX_UPLOAD_BYTES), max_files=1, max_fields=10
+        request.headers,
+        _limited(request.stream(), MAX_UPLOAD_BYTES, _too_large_file()),
+        max_files=1,
+        max_fields=10,
     )
     parser.spool_max_size = MAX_UPLOAD_BYTES + 1
     try:
@@ -106,14 +149,37 @@ def create_app(classifier: Classifier, static_dir: Path | None = FRONTEND_DIST) 
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
+        # FastAPI's native OpenTelemetry support stays off even if a tracer/meter/logger
+        # provider gets configured in the environment: spans and logs could carry request
+        # details, and the app sends nothing anywhere.
+        telemetry={"tracing": False, "metrics": False, "logs": False, "auto_configure": False},
     )
 
     @app.middleware("http")
-    async def security_headers(request: Request, call_next):
-        response = await call_next(request)
-        response.headers["Content-Security-Policy"] = CSP
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Referrer-Policy"] = "no-referrer"
+    async def security_headers(request: Request, call_next) -> Response:
+        """Add the security headers to every response, also to errors.
+
+        This middleware is also the catch-all error handler. Why here and not with
+        ``@app.exception_handler(Exception)``: Starlette runs that handler outside all user
+        middleware, so its response would miss the CSP, and it re-raises the exception
+        afterwards, so uvicorn logs the full traceback. An exception message can quote the
+        document (a KeyError with a word from it, a model error with the input), so neither
+        the message nor the traceback is logged: only the type and where it was raised.
+        """
+        try:
+            response = await call_next(request)
+        except Exception as e:  # noqa: BLE001 - deliberate catch-all, see docstring
+            frames = traceback.extract_tb(e.__traceback__)
+            where = f"{Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else "?"
+            log.error(
+                "Unhandled %s at %s while handling %s %s",
+                type(e).__name__, where, request.method, request.url.path,
+            )
+            response = JSONResponse(
+                {"detail": "Something went wrong on the server. The document was not classified."},
+                status_code=500,
+            )
+        response.headers.update(SECURITY_HEADERS)
         return response
 
     @app.exception_handler(InputError)
@@ -136,37 +202,19 @@ def create_app(classifier: Classifier, static_dir: Path | None = FRONTEND_DIST) 
     @app.post("/api/classify")
     async def classify(request: Request) -> dict[str, Any]:
         """Body: JSON ``{"text": "..."}`` or multipart with a ``file`` field (.txt / .pdf)."""
-        content_type = request.headers.get("content-type", "")
+        # Media types are case-insensitive (RFC 9110): "Multipart/Form-Data" is a file upload.
+        content_type = request.headers.get("content-type", "").lower()
         if content_type.startswith("multipart/form-data"):
-            declared = request.headers.get("content-length")
-            if declared and declared.isdigit() and int(declared) > MAX_UPLOAD_BYTES + 64 * 1024:
-                raise InputError(
-                    f"The file is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB.",
-                    status_code=413,
-                )
+            # 64 KB slack for the multipart boundaries and part headers around the file.
+            declared = _declared_length(request)
+            if declared is not None and declared > MAX_UPLOAD_BYTES + 64 * 1024:
+                raise _too_large_file()
             filename, data = await _read_upload(request)
             # pypdf is CPU work: off the event loop, like the model below.
             text = await run_in_threadpool(extract_text, filename, data)
             source = "pdf" if filename.lower().endswith(".pdf") else "txt"
         else:
-            # Generous bound on the JSON body (UTF-8 umlauts take two bytes, escapes more)
-            # before parsing; the exact limit is checked on the decoded text.
-            body = await request.body()
-            if len(body) > 6 * MAX_TEXT_CHARS:
-                raise InputError(
-                    f"The text is longer than {MAX_TEXT_CHARS:,} characters. "
-                    "Upload one AGB at a time.",
-                    status_code=413,
-                )
-            try:
-                payload = await request.json()
-            except ValueError as e:
-                raise InputError(
-                    'Send JSON {"text": "..."} or a file upload.', status_code=400
-                ) from e
-            text = payload.get("text") if isinstance(payload, dict) else None
-            if not isinstance(text, str):
-                raise InputError('Send JSON {"text": "..."} or a file upload.', status_code=400)
+            text = await _read_json_text(request)
             source = "text"
         check_text(text)
         log.info("Classify request: %s input, %d characters", source, len(text))

@@ -20,6 +20,22 @@ Newest entries on top. Copy the template below for each new entry.
 
 <!-- Entries go below this line -->
 
+### 2026-12-20: PDF uploads gave footer clauses, split sentences and broken words
+
+- **Area:** API
+- **Symptom:** found in review of the app: in an uploaded PDF, a footer like "Shop GmbH – AGB – Seite 2 von 5" became a clause of its own on every page, a sentence running over a page break became two clauses, and a word hyphenated at a line end stayed broken ("zumut- bar").
+- **Cause:** the PDF text was the raw pypdf text of each page, pages joined with a blank line. The model was trained on AGB-DE, whose text comes from web pages: no headers or footers, no page numbers, no line-end hyphenation. The blank line between pages also stopped the clause splitter's continuation rule (a line below an unfinished line continues it).
+- **Fix:** `analyse.pdf_pages_to_text` drops lines that repeat at the top or bottom of at least half of the pages (compared with digits ignored, at least 3 pages) and page-number lines, joins pages with a single line break, and rejoins `-` + line break + lowercase letter (not before "und", "oder", ...: "Bild- und Tonträger" is a word pair). Tests build a three-page PDF with footer, page break and hyphenation.
+- **Lesson:** the input the app gets must look like the training text; check each input route (paste, txt, PDF) against what the training data looked like, not only that it yields text.
+
+### 2026-12-20: UTF-16 text files were classified as garbage without an error
+
+- **Area:** API
+- **Symptom:** found in review: a `.txt` saved by Windows PowerShell 5.1 (`Out-File`, `>`) or Notepad "Unicode" gave clauses like "G e l t u n g s b e r e i c h" and no error.
+- **Cause:** `.txt` decoding tried UTF-8, then fell back to Windows-1252 with `errors="replace"`, which accepts any bytes. UTF-16 LE puts a NUL byte after every Latin letter, so the fallback produced letters with NULs in between.
+- **Fix:** `analyse.decode_txt` decodes UTF-16 when the file starts with a UTF-16 BOM, or when at least 20% of the bytes are NUL (byte order from where the NULs sit), and rejects a file whose decoded text still has more than 1% NUL or replacement characters with a clear message.
+- **Lesson:** a decoder fallback that never fails hides wrong input; check the decoded result before using it.
+
 ### 2026-12-20: App uploads above 1 MB would have been written to a temporary file
 
 - **Area:** API
