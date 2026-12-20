@@ -20,6 +20,14 @@ Newest entries on top. Copy the template below for each new entry.
 
 <!-- Entries go below this line -->
 
+### 2026-12-20: Local gbert model scored 0.5% accuracy (weights file mostly zeros)
+
+- **Area:** evaluation
+- **Symptom:** notebook 04, the check on AGB-DE test: accuracy 0.5%, macro-F1 0.0% locally, against 84.6% / 80.0% for the same seed in notebook 03. Every clause was predicted as `age` with confidence 0.05 (= 1/22, a flat distribution). Loading gave no warning: no missing or mismatched keys.
+- **Cause:** the `model.safetensors` copied from Drive to `models/` had the full size (440 MB), but only the first 75 MB held data; the rest was zeros. 196 of 201 tensors, the whole encoder and the classifier head, were all-zero, so every logit was 0. The copy came from a Drive for desktop streaming folder, and the download behind it stopped partway while the file kept its full size.
+- **Fix:** downloaded the `best/` files again until the copy was complete; the check then reproduced 84.6% / 80.0%. Notebook 04 now stops when the check is more than 2 points off, and saved predictions carry a fingerprint of the weights file, so predictions from a broken copy are never reused.
+- **Lesson:** a below-chance score with all predictions on the first label means flat logits, not a bad model: look at the weights. File size proves nothing for a copy out of a cloud folder; check the content (e.g. count all-zero tensors) before using a model.
+
 ### 2026-12-19: gbert tokenizer failed to load on Colab (transformers 5)
 
 - **Area:** training
