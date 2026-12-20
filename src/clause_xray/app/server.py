@@ -83,6 +83,20 @@ SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
 }
+# Which pages may show the app in a frame when it runs "hosted". A Hugging Face Space page
+# (huggingface.co/spaces/...) shows the app inside an iframe from *.hf.space, so with
+# frame-ancestors 'none' the Space page would stay blank. Only huggingface.co is allowed:
+# any other site framing the hosted app could overlay it (clickjacking). Locally nothing may
+# frame the app, as before.
+HOSTED_FRAME_ANCESTORS = "'self' https://huggingface.co"
+
+
+def security_headers_for(deployment: str) -> dict[str, str]:
+    """The security headers for ``deployment``: the same everywhere except frame-ancestors."""
+    if deployment != "hosted":
+        return dict(SECURITY_HEADERS)
+    csp = CSP.replace("frame-ancestors 'none'", f"frame-ancestors {HOSTED_FRAME_ANCESTORS}")
+    return {**SECURITY_HEADERS, "Content-Security-Policy": csp}
 # Generous bound on a JSON body: UTF-8 umlauts take two bytes and JSON escapes up to six
 # ("\u00e4"), so 6 bytes per character always fits MAX_TEXT_CHARS of text. The exact limit
 # is checked on the decoded text.
@@ -199,6 +213,7 @@ def create_app(
     tables do not match the classifier's labels.
     """
     deployment = resolve_deployment(deployment)
+    headers = security_headers_for(deployment)
     topics.check_tables(classifier.labels)
     app = FastAPI(
         title="Clause X-ray",
@@ -241,7 +256,7 @@ def create_app(
                 },
                 status_code=500,
             )
-        response.headers.update(SECURITY_HEADERS)
+        response.headers.update(headers)
         return response
 
     @app.exception_handler(InputError)

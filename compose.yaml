@@ -6,7 +6,11 @@ name: clause-xray
 
 services:
   app:
-    build: .
+    # target: the Dockerfile's last stage is the Hugging Face Space image; locally we want the
+    # plain app stage with the mounted model.
+    build:
+      context: .
+      target: app
     image: clause-xray-app:local
     # Published on 127.0.0.1 only: the app is reachable from this computer, not from the network.
     ports:

@@ -667,6 +667,19 @@ def test_csp_header_allows_this_origin_only(client: TestClient):
     csp = client.get("/api/health").headers["content-security-policy"]
     assert "default-src 'self'" in csp
     assert "http" not in csp  # no external host is allowed anywhere
+    assert "frame-ancestors 'none'" in csp
+
+
+def test_hosted_app_may_be_framed_by_the_space_page_only(fake: FakeClassifier):
+    # The Hugging Face Space page shows the app in an iframe; nothing else may frame it, and
+    # the hosted CSP still loads and connects to this origin only.
+    c = TestClient(server.create_app(fake, static_dir=None, deployment="hosted"))
+    csp = c.get("/api/health").headers["content-security-policy"]
+    assert "frame-ancestors 'self' https://huggingface.co;" in csp
+    assert csp.count("http") == 1
+    assert "connect-src 'self'" in csp and "script-src 'self'" in csp
+    # Error responses carry the same hosted header.
+    assert c.post("/api/classify", json={}).headers["content-security-policy"] == csp
 
 
 def test_no_external_docs_pages(client: TestClient):

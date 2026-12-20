@@ -37,6 +37,10 @@ on Colab (notebook 07, ``clause_xray.local_llm``); local only, the folder must n
 ``serve`` runs the local app (``clause_xray.app``, see docs/app.md): it loads the fine-tuned
 model once and serves the API and the built frontend on http://127.0.0.1:8000.
 
+``publish-model`` and ``deploy-space`` publish the model and the hosted app to the Hugging Face
+Hub (``clause_xray.hf_publish``, docs/deploy-hf-space.md). Without ``--upload`` both only stage
+the files in runs/ for checking.
+
 Progress goes to the terminal via logging; a full DEBUG log of every run is written to logs/.
 """
 
@@ -414,6 +418,39 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_publish_model(args: argparse.Namespace) -> int:
+    from clause_xray import hf_publish
+    from clause_xray.app import classifier as app_classifier
+
+    model_dir = app_classifier.resolve_model_dir(args.model_dir)
+    with step("Stage model"):
+        staged = hf_publish.stage_model(model_dir, args.out)
+    if not args.upload:
+        log.info("Dry run: nothing uploaded. Check %s, then add --upload to publish it to %s",
+                 staged, args.repo)
+        return 0
+    with step(f"Upload to {args.repo}"):
+        url = hf_publish.upload_model(staged, args.repo)
+    log.info("Published: %s", url)
+    return 0
+
+
+def cmd_deploy_space(args: argparse.Namespace) -> int:
+    from clause_xray import hf_publish
+
+    commit = hf_publish.commit_id(args.ref)
+    with step(f"Stage Space sources of {commit}"):
+        staged = hf_publish.stage_space(args.out, args.ref)
+    if not args.upload:
+        log.info("Dry run: nothing uploaded. Check %s, then add --upload to deploy to %s",
+                 staged, args.repo)
+        return 0
+    with step(f"Upload to the Space {args.repo}"):
+        url = hf_publish.upload_space(staged, commit, args.repo)
+    log.info("Deployed %s: %s (the Space now rebuilds, a few minutes)", commit, url)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         prog="clause-xray",
@@ -598,6 +635,30 @@ def main(argv: list[str] | None = None) -> int:
     )
     sv.add_argument("--port", type=int, default=8000, help="port (default 8000)")
     sv.set_defaults(func=cmd_serve)
+
+    # Staging folders default to runs/ (gitignored), never inside a tracked folder.
+    pm = sub.add_parser(
+        "publish-model",
+        help="stage the model + model card; with --upload publish it to the Hugging Face Hub",
+    )
+    pm.add_argument("--model-dir", type=Path, default=None,
+                    help="model folder (default: as for serve)")
+    pm.add_argument("--repo", default="clause-x-ray/gbert-base-agb", help="model repo id")
+    pm.add_argument("--out", type=Path, default=Path("runs/hf-model"), help="staging folder")
+    pm.add_argument("--upload", action="store_true",
+                    help="upload (needs a write token: HF_TOKEN or `hf auth login`)")
+    pm.set_defaults(func=cmd_publish_model)
+
+    ds = sub.add_parser(
+        "deploy-space",
+        help="stage a commit's app sources for the Hugging Face Space; --upload deploys them",
+    )
+    ds.add_argument("--ref", default="HEAD", help="commit to deploy (default HEAD)")
+    ds.add_argument("--repo", default="clause-x-ray/clause-x-ray", help="Space repo id")
+    ds.add_argument("--out", type=Path, default=Path("runs/hf-space"), help="staging folder")
+    ds.add_argument("--upload", action="store_true",
+                    help="upload (needs a write token: HF_TOKEN or `hf auth login`)")
+    ds.set_defaults(func=cmd_deploy_space)
 
     args = p.parse_args(argv)
     log_path = setup_logging(

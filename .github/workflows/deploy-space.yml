@@ -1,0 +1,79 @@
+# Continuous deployment of the hosted web version to the Hugging Face Space.
+#
+# On every push to main that changes the app (and on manual start): run the tests and the
+# frontend build, then upload this commit's app sources to the Space, which rebuilds itself
+# (Dockerfile, last stage "space"). See docs/deploy-hf-space.md.
+#
+# Needs the repository secret HF_TOKEN: a Hugging Face token with write access to the Space
+# (a fine-grained token limited to that repo is enough). Without the secret the deploy step
+# is skipped, so forks and a fresh setup only run the checks.
+name: Deploy Space
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "frontend/**"
+      - "tests/**"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "deploy/hf-space/**"
+      - ".github/workflows/deploy-space.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time; a newer push replaces a waiting one.
+concurrency:
+  group: deploy-space
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.9"
+      # Without the encoder group: the tests use a fake classifier, and the torch tests skip
+      # themselves (pytest.importorskip), so CI does not download PyTorch.
+      - run: uv sync --frozen --group app
+      - run: uv run --frozen ruff check src tests
+      - run: uv run --frozen pytest -q
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"  # same major as the Dockerfile
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+
+  deploy:
+    needs: check
+    runs-on: ubuntu-latest
+    # Only the main repo deploys, never a fork.
+    if: github.repository_owner == 'clause-x-ray' || github.repository_owner == 'mutabalShawandar'
+    environment: hf-space
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.9"
+      - name: Skip without HF_TOKEN
+        if: env.HF_TOKEN == ''
+        run: echo "::notice::HF_TOKEN is not set, nothing deployed."
+      # huggingface_hub at the locked version, without the heavy encoder group.
+      - name: Upload to the Space
+        if: env.HF_TOKEN != ''
+        run: >
+          uv run --frozen --group app --with huggingface_hub==2.8.0
+          clause-xray deploy-space --upload
