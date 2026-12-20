@@ -20,6 +20,35 @@ Newest entries on top. Copy the template below for each new entry.
 
 <!-- Entries go below this line -->
 
+### 2026-12-20: Python regexes ported to JavaScript match different text
+
+- **Area:** UI
+- **Symptom:** none in the end, because the browser port (`frontend/src/core/`) was written against a parity fixture from the start; but a literal translation of the splitter's patterns would have split "Gewährleistung" into three `\w+` words, missed headings that end before a final newline and counted an emoji as two characters.
+- **Cause:** Python 3's `\w`, `\d`, `\b`, `\s` are Unicode-aware; JavaScript's are ASCII-only, even with the `u` flag. Python's `$` also matches before a final `\n`, its `.` matches `\r`, `len()` counts code points, and `strip()`, `split()`, `splitlines()` use other whitespace and line-break sets than `trim()` and `\s`.
+- **Fix:** `frontend/src/core/py.ts` defines the Python classes and anchors once (`W`, `D`, `B`, `S`, `END`, `DOT`) plus `pyStrip`, `pySplit`, `pySplitlines`, `pyLen`; every ported pattern is built from them. `scripts/write_parity_fixture.py` writes Python outputs for all test strings and seeded random strings; Vitest compares (all 586 texts and 754 lines agree).
+- **Lesson:** never port a regex by copying it; port the semantics, and test the port against the original on generated input.
+
+### 2026-12-20: pdf.js 6 has no `destroy()` on the document
+
+- **Area:** UI
+- **Symptom:** `TypeError: doc.destroy is not a function` in the PDF test (pdf.js legacy build in Node).
+- **Cause:** in pdf.js 6 the loading task owns the document's resources; `getDocument(...).destroy()` frees them, the document proxy no longer has the method.
+- **Fix:** `frontend/src/browser/pdf.ts` keeps the loading task and calls `task.destroy()`; it also passes a copy of the bytes, because pdf.js transfers the buffer to its worker.
+
+### 2026-12-20: Parity test reported equal objects as different
+
+- **Area:** UI
+- **Symptom:** the first Vitest run of `splitClauses` listed mismatches whose expected and actual values looked identical.
+- **Cause:** the comparison used `JSON.stringify`, which keeps key order; the fixture is written with `sort_keys`, the port builds `{title, text}`.
+- **Fix:** compare a canonical JSON with sorted keys (`parity.test.ts`).
+
+### 2026-12-20: Loading a script with a dataclass through importlib failed
+
+- **Area:** setup
+- **Symptom:** `AttributeError: 'NoneType' object has no attribute '__dict__'` when `tests/test_commit_signatures.py` loaded `scripts/check_commit_signatures.py` with `importlib.util`.
+- **Cause:** `@dataclass` looks up its module in `sys.modules`; a module created with `module_from_spec` is not registered there until you do it.
+- **Fix:** register the module in `sys.modules` before `exec_module`.
+
 ### 2026-12-20: Gemma 3 cannot use the usual float16 GPU stacks on a Colab T4
 
 - **Area:** setup
