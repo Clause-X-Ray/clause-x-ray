@@ -5,10 +5,13 @@
   white-space: pre-line;
 }
 
-/* Clauses are clickable to show details; the cursor says so, nothing else changes. */
+/* The clause text is clickable to show details (the Details button is the accessible way);
+   the cursor says so, nothing else changes. */
 .clause {
-  cursor: pointer;
   scroll-margin-top: 80px; /* below the fixed header when jumped to */
+}
+.clause .clause-text {
+  cursor: pointer;
 }
 
 /* The clause jumped to or opened gets a plain left rule in the primary color. */

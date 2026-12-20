@@ -11,10 +11,12 @@ const DEFAULT_MAX_BYTES = 10 * 1024 * 1024;
 
 interface Props {
   onResult: (r: ClassifyResult) => void;
+  // The pasted text, kept by the parent so it survives "New document".
+  text: string;
+  onTextChange: (text: string) => void;
 }
 
-export function StartScreen({ onResult }: Props) {
-  const [text, setText] = useState("");
+export function StartScreen({ onResult, text, onTextChange: setText }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [maxBytes, setMaxBytes] = useState(DEFAULT_MAX_BYTES);
@@ -67,6 +69,14 @@ export function StartScreen({ onResult }: Props) {
         </Alert>
       )}
 
+      {/* Errors above both inputs, next to the drop zone: a rejected file is reported where
+          it was dropped, not below the text field and possibly out of view. */}
+      {error && (
+        <Alert color="red" variant="light" title="Could not classify the document">
+          {error}
+        </Alert>
+      )}
+
       <Dropzone
         onDrop={(files) => files[0] && run(() => classifyFile(files[0]))}
         onReject={onReject}
@@ -106,12 +116,6 @@ export function StartScreen({ onResult }: Props) {
           Classify text
         </Button>
       </Group>
-
-      {error && (
-        <Alert color="red" variant="light" title="Could not classify the document">
-          {error}
-        </Alert>
-      )}
 
       <Text size="sm" c="dimmed">
         Everything stays on this computer: the document is processed by a local model, never

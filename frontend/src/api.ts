@@ -20,6 +20,8 @@ export interface Group {
   topics: string[];
   read_first: boolean;
   count: number;
+  // Clauses of this group below the unsure threshold (all of them when equal to count).
+  unsure_count: number;
   first_clause_id: number | null;
 }
 
@@ -27,6 +29,8 @@ export interface MissingTopic {
   topic: string;
   label: string;
   group: string;
+  // First clause predicted as this topic, but below the unsure threshold; null if none.
+  unsure_match_clause_id: number | null;
 }
 
 export interface ClassifyResult {

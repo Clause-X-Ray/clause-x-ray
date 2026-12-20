@@ -40,7 +40,12 @@ export function ResultView({ result, onNew }: Props) {
 
   useEffect(() => {
     if (scrollTo === null) return;
-    document.getElementById(`clause-${scrollTo}`)?.scrollIntoView({ block: "start" });
+    const card = document.getElementById(`clause-${scrollTo}`);
+    card?.scrollIntoView({ block: "start" });
+    // Move focus too: otherwise keyboard and screen reader users stay at the link in the
+    // overview, and the next Tab goes on from there. preventScroll keeps the position the
+    // scroll above set (focus would scroll the card only into view, e.g. under the header).
+    card?.focus({ preventScroll: true });
     setScrollTo(null);
   }, [scrollTo]);
 
@@ -69,7 +74,7 @@ export function ResultView({ result, onNew }: Props) {
             active={filter}
             onFilter={applyFilter}
           />
-          <NotFound missing={result.missing_topics} />
+          <NotFound missing={result.missing_topics} onJump={jumpTo} />
         </Stack>
       </Grid.Col>
 
@@ -115,6 +120,14 @@ export function ResultView({ result, onNew }: Props) {
   );
 }
 
+// "1 clause", "3 clauses", and "unsure" when every clause of the group is below the
+// threshold, so it matches the "Not found" list, which does not count unsure clauses.
+function countLabel(g: TopicGroup): string {
+  const n = `${g.count} ${g.count === 1 ? "clause" : "clauses"}`;
+  if (g.count === 0 || g.unsure_count < g.count) return n;
+  return g.count === 1 ? `${n}, unsure` : `${n}, all unsure`;
+}
+
 function ReadFirst({ groups, onJump }: { groups: TopicGroup[]; onJump: (id: number) => void }) {
   return (
     <section>
@@ -129,7 +142,7 @@ function ReadFirst({ groups, onJump }: { groups: TopicGroup[]; onJump: (id: numb
               <Text size="sm">
                 {g.name}{" "}
                 <Text span c="dimmed" size="sm">
-                  ({g.count} {g.count === 1 ? "clause" : "clauses"})
+                  ({countLabel(g)})
                 </Text>
               </Text>
               {g.first_clause_id !== null ? (
@@ -161,16 +174,24 @@ function AllTopics({ groups, total, active, onFilter }: AllTopicsProps) {
       <Title order={2} size="h4" mb="xs">
         All topics
       </Title>
+      {/* NavLink renders an <a> without href, which is not in the tab order: render real
+          buttons, and say which filter is on with aria-pressed. */}
       <NavLink
+        component="button"
+        type="button"
         label="Whole document"
         rightSection={<Text size="sm">{total}</Text>}
         active={active === null}
+        aria-pressed={active === null}
         onClick={() => onFilter(null)}
         variant="light"
       />
       {groups.map((g) => (
         <NavLink
+          component="button"
+          type="button"
           key={g.id}
+          aria-pressed={active === g.id}
           label={g.name}
           rightSection={<Text size="sm">{g.count}</Text>}
           active={active === g.id}
@@ -183,7 +204,12 @@ function AllTopics({ groups, total, active, onFilter }: AllTopicsProps) {
   );
 }
 
-function NotFound({ missing }: { missing: ClassifyResult["missing_topics"] }) {
+interface NotFoundProps {
+  missing: ClassifyResult["missing_topics"];
+  onJump: (id: number) => void;
+}
+
+function NotFound({ missing, onJump }: NotFoundProps) {
   return (
     <section>
       <Title order={2} size="h4" mb="xs">
@@ -193,9 +219,20 @@ function NotFound({ missing }: { missing: ClassifyResult["missing_topics"] }) {
         <Text size="sm">Every topic most shop AGB contain was found.</Text>
       ) : (
         <List size="sm" spacing={4}>
-          {missing.map((m) => (
-            <List.Item key={m.topic}>No clause about {m.label.toLowerCase()} found.</List.Item>
-          ))}
+          {missing.map((m) =>
+            // A clause the model gives this topic below 50% does not count as found, but
+            // "no clause found" would contradict "Read first", which counts it: say what it is.
+            m.unsure_match_clause_id !== null ? (
+              <List.Item key={m.topic}>
+                Only an unsure match for {m.label.toLowerCase()} found.{" "}
+                <Anchor component="button" size="sm" onClick={() => onJump(m.unsure_match_clause_id!)}>
+                  Go to clause
+                </Anchor>
+              </List.Item>
+            ) : (
+              <List.Item key={m.topic}>No clause about {m.label.toLowerCase()} found.</List.Item>
+            ),
+          )}
         </List>
       )}
       <Text size="xs" c="dimmed" mt="xs">
@@ -216,6 +253,14 @@ interface ClauseCardProps {
 }
 
 function ClauseCard({ clause: c, group, label, threshold, selected, onToggle }: ClauseCardProps) {
+  const detailsId = `clause-${c.id}-details`;
+  // The card is content, not a button: as a button, screen readers read the whole clause
+  // as its name. The "Details" button toggles; a click on the text toggles too, except
+  // when the click ends a text selection (copying a sentence must not open details).
+  const onBodyClick = () => {
+    if (window.getSelection()?.toString()) return;
+    onToggle();
+  };
   return (
     <Paper
       id={`clause-${c.id}`}
@@ -223,16 +268,8 @@ function ClauseCard({ clause: c, group, label, threshold, selected, onToggle }: 
       data-selected={selected}
       withBorder
       p="md"
-      onClick={onToggle}
-      role="button"
-      tabIndex={0}
-      aria-expanded={selected}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onToggle();
-        }
-      }}
+      // Focus target of the "Go to" links; not in the tab order itself.
+      tabIndex={-1}
     >
       <Group justify="space-between" align="flex-start" wrap="nowrap" gap="sm" mb={6}>
         <Text fw={600} size="sm">
@@ -248,21 +285,29 @@ function ClauseCard({ clause: c, group, label, threshold, selected, onToggle }: 
           <Badge variant="light" color={group?.read_first ? "blue" : "gray"}>
             {label(c.topic)}
           </Badge>
+          <Button
+            variant="subtle"
+            color="gray"
+            size="compact-xs"
+            onClick={onToggle}
+            aria-expanded={selected}
+            aria-controls={detailsId}
+          >
+            Details
+          </Button>
         </Group>
       </Group>
-      <Text className="clause-text" size="sm">
+      <Text className="clause-text" size="sm" onClick={onBodyClick}>
         {c.text}
       </Text>
-      {selected && (
-        <>
-          <Divider my="sm" />
-          <Text size="xs" c="dimmed">
-            Topic: {label(c.topic)} ({percent(c.confidence)}), group: {group?.name ?? c.group}.
-            Runner-up: {label(c.topic_2)} ({percent(c.confidence_2)}).
-            {c.unsure && " The model is unsure: read this clause yourself to decide."}
-          </Text>
-        </>
-      )}
+      <div id={detailsId} hidden={!selected}>
+        <Divider my="sm" />
+        <Text size="xs" c="dimmed">
+          Topic: {label(c.topic)} ({percent(c.confidence)}), group: {group?.name ?? c.group}.
+          Runner-up: {label(c.topic_2)} ({percent(c.confidence_2)}).
+          {c.unsure && " The model is unsure: read this clause yourself to decide."}
+        </Text>
+      </div>
     </Paper>
   );
 }

@@ -27,6 +27,9 @@ export function App() {
   const [hash, go] = useHash();
   // The result lives in memory only: reloading the page forgets the document.
   const [result, setResult] = useState<ClassifyResult | null>(null);
+  // Pasted text lives here, not in the start screen, so "New document" brings it back for
+  // editing and retrying instead of an empty field. Memory only, like the result.
+  const [draft, setDraft] = useState("");
   const onDownload = hash === "#download";
 
   const home = () => {
@@ -58,7 +61,7 @@ export function App() {
           ) : result ? (
             <ResultView result={result} onNew={() => setResult(null)} />
           ) : (
-            <StartScreen onResult={setResult} />
+            <StartScreen onResult={setResult} text={draft} onTextChange={setDraft} />
           )}
         </Container>
       </AppShell.Main>
