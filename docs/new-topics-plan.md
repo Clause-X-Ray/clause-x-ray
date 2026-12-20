@@ -29,15 +29,27 @@ A candidate becomes a topic only if it shows up in clearly more than 2-3 shops. 
 
 **Done when:** the codebook lists the new topics (expected: termination plus 0-3 others), each with a definition, boundaries and examples.
 
+**State (2026-12-20): done, see [`codebook.md`](codebook.md).** About 450 collected and 200 AGB-DE clauses were read.
+- **Proposed new topics:** `termination` (163 flagged clauses, 21 shops) and `userObligations` (155 flagged, 24 shops; it includes moderation and notice-and-action).
+- **Merged into existing topics, following AGB-DE's practice:** customer account (personalData / conclusionOfContract), availability (liability / description), contract partner and marketplace role (conclusionOfContract), booking changes (conclusionOfContract).
+- **Not yet:** ranking and recommender systems (8-9 shops, about 25 usable positives) and AI features (4 shops).
+- **Most of the judge's "other" is existing topics in unfamiliar wording.** Only about 100-150 of the 912 flagged clauses stay unclassified.
+- **Conflicts with AGB-DE gold:** a few AGB-DE clauses carry labels that contradict the codebook: 4 dev clauses for termination; about 6 test and 10 dev clauses for userObligations. They are listed in the codebook.
+
 ## Step 2: Label
+
+**One source: the merged set.** Training and testing of the extended model both use `data/merged/clauses.csv` (AGB-DE + collected).
+- New labels are joined to it by clause `id`.
+- AGB-DE clauses keep their gold topic and their existing contract split (dev/test).
+- Collected clauses get a **shop-level split**: evaluation shops or training shops, by `site`. It is recorded next to the labels in `data/labels/shop_split.csv` (`site`, `split`), so the split can be reproduced. In `clauses.csv` the collected clauses are all `train_only` today; the shop split replaces that for the extended model.
 
 **What gets labelled.**
 - **Positives:** for each new topic, 30-50 clauses from as many shops as possible, at most about 5 per shop so no single shop's wording dominates.
 - **Hard negatives:** about 100 clauses from the collected shops that belong to an existing topic, above all the ones that look like a new topic (withdrawal, conclusionOfContract, personalData). Without them the model learns "collected-shop wording = new topic", because AGB-DE would be its only source of old-topic examples.
-- **Evaluation shops:** pick about 8 of the 45 shops in advance, across sectors, and label all of their clauses fully. They are never used for training.
+- **Evaluation shops:** pick about 8 of the 45 shops in advance, across sectors, and label all of their clauses fully. They are never used for training. A proposal with 8 shops (556 clauses) is in the [codebook](codebook.md#evaluation-shops-proposal-the-user-decides).
 
 **How.**
-- One CSV, `data/labels/new_topics.csv`, with columns `id`, `topic` and `note`. It is committed, because it holds clause ids only, never clause text: the collected AGB texts stay out of the repo.
+- One CSV, `data/labels/new_topics.csv`, with columns `id`, `topic` and `note`, next to `data/labels/shop_split.csv`. Both are committed, because they hold clause ids and shop names only, never clause text: the collected AGB texts stay out of the repo.
 - A small labelling notebook shows the clause, gbert's topic and the judge's suggestion, and writes the CSV.
 - **Optional pre-labels.** A second judge run with the new topics as options, on the collected shops only (public text). It takes about an hour on the free tier, and it only sorts the clauses so that likely candidates come first.
 
@@ -45,8 +57,8 @@ A candidate becomes a topic only if it shows up in clearly more than 2-3 shops. 
 
 ## Step 3: Train the new rows on the frozen encoder
 
-1. Compute gbert's clause vectors once, for AGB-DE (train and test) and the collected shops. This takes about 6 minutes per 3,000 clauses on CPU, and the vectors are cached.
-2. Extend the classifier from 22 to 22 + k outputs: the old 22 rows are copied unchanged, and the new rows are trained on the training vectors (AGB-DE train plus the labelled collected clauses outside the evaluation shops). There are two variants to compare:
+1. Compute gbert's clause vectors once for every clause in the merged set (AGB-DE dev and test, and the collected shops). This takes about 6 minutes per 3,000 clauses on CPU, and the vectors are cached.
+2. Extend the classifier from 22 to 22 + k outputs: the old 22 rows are copied unchanged, and the new rows are trained on the training vectors: AGB-DE dev plus the labelled collected clauses of the training shops, all taken from the merged set by `id` and split. Evaluation uses AGB-DE test and the evaluation shops. There are two variants to compare:
    - **(a) Only the new rows train.** The old rows stay frozen, so AGB-DE predictions can change only where a new topic wins.
    - **(b) The whole head trains**, starting from the old head.
 3. Class weights, as in fine-tuning: the new topics have few examples.
@@ -77,7 +89,9 @@ The threshold is set so that AGB-DE test stays near 5% false alarms, as for the 
 
 ## Open decisions
 
-1. Which candidates go into the first round. This depends on the reading in step 1. Proposed: termination alone, or termination plus the candidates that appear in enough shops.
+1. Which candidates go into the first round. After step 1, proposed: `termination` + `userObligations` (both in 20+ shops). The alternative is `termination` alone, if the AGB-DE conflict of `userObligations` (decision 5) is not acceptable.
 2. Whether to run the judge again with the new topics as pre-labels (step 2).
-3. Which shops are the evaluation shops.
+3. Which shops are the evaluation shops. Proposed in the codebook: joyn.de, mcfit.com, sofatutor.com, blinkist.com, kleinanzeigen.de, hellofresh.de, zalando.de, tui.com.
 4. Whether to label in the notebook or in a spreadsheet.
+5. *New after step 1:* how to treat AGB-DE clauses whose gold label contradicts the codebook (listed in the codebook). Proposed: keep the gold labels, so AGB-DE test stays comparable. Also report AGB-DE test macro-F1 without those clauses, so a drop caused by the conflict shows as such.
+6. *New after step 1:* whether the hard negatives (step 2) come mainly from the merged candidates (account, availability, booking changes, marketplace role). Proposed: yes; they are the clauses the judge flagged although they have an existing topic.
