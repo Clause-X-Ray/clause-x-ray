@@ -165,3 +165,25 @@ A small language model from Liquid AI's LFM family ("Liquid Foundation Models"; 
 - the licence of the chosen model: to be checked before shipping, nothing is assumed here;
 - the runtime (e.g. ONNX, or llama.cpp with GGUF) and how it is bundled with the desktop app;
 - RAM and CPU needs on a laptop without GPU, measured, next to the gbert classifier.
+
+## Step 8: community contributions and a model switcher (planned, plan only)
+
+Contributions are open beyond our own pipeline: training data in any language and trained model weights are welcome, made with our pipeline or with anything else. The app gets a model switcher so such models can be used side by side with ours.
+
+**What we accept (details in CONTRIBUTING.md):**
+- **Training data in any language:** clause texts with topic labels. Contributors confirm they may share the text (public terms, no personal data) and that it is offered under a licence compatible with the AGB-DE data it would be mixed with (CC-BY-SA 4.0). Data stays separate per source and language, so every model can say what it was trained on.
+- **Model weights:** any architecture or training method. Required: weights in a safe format (safetensors or ONNX; no pickle files, which can run code when loaded), a model card (base model, data, languages, licence, label set), and scores on the shared test set where the language allows it.
+- **Labels:** the 22 AGB-DE topics, the new topics from `docs/codebook.md`, or a documented label set of its own.
+
+**Model switcher:**
+- A model registry (a small manifest per model: name, languages, label set, licence, source, scores) instead of the one hard-coded model folder.
+- The backend loads the chosen model and reports its manifest in `/api/health`; the frontend shows the active model and lets the user switch.
+- Topic names and groups come from the model's label set, so a model with other or fewer topics still renders; unknown labels show as "Sonstiges".
+- Local mode only offers models that are downloaded to the computer; nothing is fetched in the background without the user choosing it.
+- The language check (today: German only, English rejected) moves into the model manifest: a model declares its languages, and the app warns when the text does not match.
+
+**Open points, to settle before it ships:**
+- review process for contributed data and weights (who checks licence, data rights and scores);
+- where community models are hosted (Hugging Face Hub organisation or links to the contributors' own repos);
+- how the shared test set extends to other languages;
+- how much RAM switching costs (one model in memory at a time, or several).
