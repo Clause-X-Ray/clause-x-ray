@@ -175,6 +175,13 @@ Contributions are open beyond our own pipeline: training data in any language an
 - **Model weights:** any architecture or training method. Required: weights in a safe format (safetensors or ONNX; no pickle files, which can run code when loaded), a model card (base model, data, languages, licence, label set), and scores on the shared test set where the language allows it.
 - **Labels:** the 22 AGB-DE topics, the new topics from `docs/codebook.md`, or a documented label set of its own.
 
+**Requests for other kinds of documents** (e.g. rental contracts, employment contracts, privacy policies):
+- A request comes with the data: labelled examples of that document type, following the data rules above. A request without data stays a wish, not a planned feature.
+- The labels must be done by the contributor, with a short description of each label (what belongs in it and what not), so the labels can be checked and the model's mistakes can be read against them.
+- The maintainer trains and evaluates a model on it with the project's pipeline (split by document, not by clause, as for AGB-DE) and publishes the scores with the model.
+- If the scores are good enough, the document type ships as a feature with its own, separate model in the model switcher; the shop AGB model is never retrained on other document types.
+- Minimum amount of data and the quality bar for shipping: to be set before the first request is accepted.
+
 **Model switcher:**
 - A model registry (a small manifest per model: name, languages, label set, licence, source, scores) instead of the one hard-coded model folder.
 - The backend loads the chosen model and reports its manifest in `/api/health`; the frontend shows the active model and lets the user switch.
