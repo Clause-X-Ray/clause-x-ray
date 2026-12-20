@@ -1,0 +1,146 @@
+# CI for every push and pull request, and CD of the browser version to Vercel.
+#
+# Checks (all must pass):
+#   python      ruff and pytest (with the "app" group; the torch tests skip themselves)
+#   frontend    npm ci, typecheck, Vitest (incl. the parity tests against the Python
+#               fixture), the server build and the browser build
+#   signatures  no AI co-author trailer and no "Generated with" line in the commits of the
+#               push or pull request (scripts/check_commit_signatures.py)
+#
+# Deploy (only after all checks passed, only from this repository, never from a fork):
+#   push to main                   -> Vercel production
+#   pull request from this repo    -> Vercel preview (URL in the job summary)
+# Pull requests from forks get no secrets and are skipped by the `if` below as well.
+#
+# Secrets (repository settings, environment "vercel"): VERCEL_TOKEN, VERCEL_ORG_ID,
+# VERCEL_PROJECT_ID. Without them the deploy job only prints a notice. Setup:
+# docs/deploy-vercel.md. The HF Space has its own workflow (deploy-space.yml); the Windows
+# build too (release-windows.yml).
+#
+# Actions are pinned to commit SHAs (tag in the comment; checked with git ls-remote).
+
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.9"
+          python-version: "3.12"
+      - run: uv sync --frozen --group app
+      - run: uv run --frozen ruff check src tests scripts
+      - run: uv run --frozen pytest -q
+
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Server build (FastAPI, Docker, desktop)
+        run: npm run build
+      - name: Browser build (Vercel)
+        run: npm run build
+        env:
+          VITE_CLAUSE_XRAY_DEPLOYMENT: browser
+
+  signatures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0  # the whole range of the push / pull request
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.9"
+          python-version: "3.12"
+      - name: No AI attribution in commit messages
+        env:
+          # Push: the commits after "before" (all zeros for a new branch). Pull request:
+          # the commits between the base and the PR head (not GitHub's merge commit).
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: uv run --frozen --no-default-groups python scripts/check_commit_signatures.py --base "${BASE:-0000000000000000000000000000000000000000}" --head "$HEAD_SHA"
+
+  deploy:
+    needs: [python, frontend, signatures]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # Production from main, previews for pull requests opened from a branch of this
+    # repository; only in the project's own repository.
+    if: >-
+      (github.repository_owner == 'clause-x-ray' || github.repository_owner == 'mutabalShawandar') &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+    environment: vercel
+    concurrency:
+      group: deploy-vercel-${{ github.event_name == 'push' && 'production' || github.ref }}
+      cancel-in-progress: false
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      # Vercel's command line tool, pinned; it sends no telemetry from CI with this set.
+      VERCEL_CLI: vercel@68.6.0
+      VERCEL_TELEMETRY_DISABLED: "1"
+      TARGET: ${{ github.event_name == 'push' && 'production' || 'preview' }}
+    steps:
+      - name: Skip without Vercel secrets
+        if: env.VERCEL_TOKEN == '' || env.VERCEL_ORG_ID == '' || env.VERCEL_PROJECT_ID == ''
+        run: echo "::notice::Vercel secrets are not set, nothing deployed (docs/deploy-vercel.md)."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.VERCEL_TOKEN != ''
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: env.VERCEL_TOKEN != ''
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      # Build here (vercel build, with the project's environment variables from vercel pull)
+      # and upload the result: Vercel builds nothing itself, so what is deployed is exactly
+      # what passed the checks above.
+      - name: Pull the Vercel project settings
+        if: env.VERCEL_TOKEN != ''
+        run: npx --yes "$VERCEL_CLI" pull --yes --environment="$TARGET" --token="$VERCEL_TOKEN"
+      - name: Build
+        if: env.VERCEL_TOKEN != ''
+        run: npx --yes "$VERCEL_CLI" build ${{ github.event_name == 'push' && '--prod' || '' }} --token="$VERCEL_TOKEN"
+      - name: Deploy
+        if: env.VERCEL_TOKEN != ''
+        run: |
+          url=$(npx --yes "$VERCEL_CLI" deploy --prebuilt ${{ github.event_name == 'push' && '--prod' || '' }} --token="$VERCEL_TOKEN")
+          echo "Deployed ($TARGET): $url" >> "$GITHUB_STEP_SUMMARY"

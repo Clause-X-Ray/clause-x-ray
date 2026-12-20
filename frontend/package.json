@@ -7,12 +7,16 @@
     "dev": "vite",
     "build": "tsc --noEmit -p . && vite build",
     "typecheck": "tsc --noEmit -p .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "vitest run"
   },
   "dependencies": {
+    "@huggingface/tokenizers": "0.2.0",
     "@mantine/core": "9.9.1",
     "@mantine/dropzone": "9.9.1",
     "@mantine/hooks": "9.9.1",
+    "onnxruntime-web": "1.31.1",
+    "pdfjs-dist": "6.5.438",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
@@ -20,7 +24,9 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
+    "jsdom": "31.0.1",
     "typescript": "7.1.2",
-    "vite": "8.4.4"
+    "vite": "8.4.4",
+    "vitest": "5.1.2"
   }
 }

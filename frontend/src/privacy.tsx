@@ -7,10 +7,14 @@
 //   "never uploaded". Nor may it promise what the app does not control: transport encryption
 //   is up to the host, and Hugging Face runs the server, so it is a third party that handles
 //   the request. The consent dialog (ConsentDialog.tsx) says the same, with the links below.
+// - "browser": the static web version (step 5b, VITE_CLAUSE_XRAY_DEPLOYMENT=browser at build
+//   time, no backend). The document is read and classified on the user's device and never
+//   sent anywhere. The model itself is downloaded once from Hugging Face, after an explicit
+//   click (ModelPanel.tsx); that request shows Hugging Face the user's IP address, so the
+//   text says so instead of claiming that nothing ever goes over the network.
 // - unknown (health call failed, older backend, new mode): no promise at all, a neutral line.
-// Step 5b (model in the browser) will add a third mode here; nothing else needs to change.
 
-export type Deployment = "local" | "hosted" | "unknown";
+export type Deployment = "local" | "hosted" | "browser" | "unknown";
 
 // The host of the hosted version and its terms; the consent dialog links both.
 export const HOST_NAME = "Hugging Face";
@@ -34,6 +38,19 @@ export function PrivacyText({ deployment, onDownload }: Props) {
       <>
         Alles bleibt auf diesem Computer: Das Dokument wird von einem lokalen Modell
         verarbeitet, nicht ins Internet hochgeladen, nicht gespeichert und nicht protokolliert.
+      </>
+    );
+  }
+  if (deployment === "browser") {
+    return (
+      <>
+        Ihr Dokument bleibt in Ihrem Browser: Es wird auf Ihrem Gerät gelesen und ausgewertet,
+        nicht hochgeladen, nicht gespeichert und nicht protokolliert. Nur das Modell wird einmal
+        von {HOST_NAME} geladen; dabei erfährt {HOST_NAME} Ihre IP-Adresse (es gilt die{" "}
+        <a className="cx-link-inline" href={HOST_PRIVACY_URL} target="_blank" rel="noopener noreferrer">
+          Datenschutzerklärung
+        </a>{" "}
+        von {HOST_NAME}). Danach liegt das Modell im Speicher Ihres Browsers.
       </>
     );
   }
@@ -72,6 +89,7 @@ export function PrivacyText({ deployment, onDownload }: Props) {
 export function processedWhere(deployment: Deployment): string | null {
   if (deployment === "local") return "lokal verarbeitet";
   if (deployment === "hosted") return `auf einem Server von ${HOST_NAME} verarbeitet`;
+  if (deployment === "browser") return "im Browser verarbeitet";
   return null;
 }
 

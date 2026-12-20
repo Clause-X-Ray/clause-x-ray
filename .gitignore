@@ -58,3 +58,6 @@ frontend/dist/
 *.exe
 *.msi
 SHA256SUMS*.txt
+
+# Vercel CLI link and pulled settings (docs/deploy-vercel.md)
+.vercel/

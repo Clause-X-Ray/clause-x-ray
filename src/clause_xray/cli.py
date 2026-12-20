@@ -43,8 +43,9 @@ app; ``eval-onnx`` compares PyTorch, ONNX fp32 and ONNX int8 on the AGB-DE test 
 ``clause_xray.onnx_export``). ``desktop`` starts the desktop app from source
 (``clause_xray.desktop``; it has its own options and logs to the user's app-data folder).
 
-``publish-model`` and ``deploy-space`` publish the model and the hosted app to the Hugging Face
-Hub (``clause_xray.hf_publish``, docs/deploy-hf-space.md). Without ``--upload`` both only stage
+``publish-model``, ``publish-onnx`` and ``deploy-space`` publish the model, its ONNX export
+and the hosted app to the Hugging Face Hub (``clause_xray.hf_publish``, docs/deploy-hf-space.md,
+docs/deploy-vercel.md). Without ``--upload`` both only stage
 the files in runs/ for checking.
 
 Progress goes to the terminal via logging; a full DEBUG log of every run is written to logs/.
@@ -442,6 +443,26 @@ def cmd_publish_model(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_publish_onnx(args: argparse.Namespace) -> int:
+    from clause_xray import hf_publish, onnx_export
+
+    onnx_dir = Path(args.onnx_dir) if args.onnx_dir else onnx_export.DEFAULT_ONNX_DIR
+    with step("Stage ONNX model"):
+        try:
+            staged = hf_publish.stage_onnx(onnx_dir, args.out)
+        except (FileNotFoundError, ValueError) as e:
+            log.error("%s", e)
+            return 1
+    if not args.upload:
+        log.info("Dry run: nothing uploaded. Check %s, then add --upload to publish it to %s",
+                 staged, args.repo)
+        return 0
+    with step(f"Upload to {args.repo}"):
+        url = hf_publish.upload_model(staged, args.repo)
+    log.info("Published: %s (pin this commit for the desktop build and the browser version)", url)
+    return 0
+
+
 def cmd_deploy_space(args: argparse.Namespace) -> int:
     from clause_xray import hf_publish
 
@@ -707,6 +728,18 @@ def main(argv: list[str] | None = None) -> int:
     pm.add_argument("--upload", action="store_true",
                     help="upload (needs a write token: HF_TOKEN or `hf auth login`)")
     pm.set_defaults(func=cmd_publish_model)
+
+    po = sub.add_parser(
+        "publish-onnx",
+        help="stage the int8 ONNX export + card; with --upload publish it to the Hugging Face Hub",
+    )
+    po.add_argument("--onnx-dir", type=Path, default=None,
+                    help="folder written by export-onnx (default: models/gbert-base-seed43-onnx)")
+    po.add_argument("--repo", default="clause-x-ray/gbert-base-agb-onnx", help="ONNX model repo id")
+    po.add_argument("--out", type=Path, default=Path("runs/hf-onnx"), help="staging folder")
+    po.add_argument("--upload", action="store_true",
+                    help="upload (needs a write token: HF_TOKEN or `hf auth login`)")
+    po.set_defaults(func=cmd_publish_onnx)
 
     ds = sub.add_parser(
         "deploy-space",
