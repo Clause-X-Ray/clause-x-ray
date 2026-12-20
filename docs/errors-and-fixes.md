@@ -20,6 +20,22 @@ Newest entries on top. Copy the template below for each new entry.
 
 <!-- Entries go below this line -->
 
+### 2026-12-20: App uploads above 1 MB would have been written to a temporary file
+
+- **Area:** API
+- **Symptom:** none seen in use; found while writing `/api/classify`. Starlette's `request.form()` keeps an uploaded file in a `SpooledTemporaryFile` that moves to a file on disk above 1 MB (`MultiPartParser.spool_max_size`). PDFs of an AGB can be larger, and uploaded documents must never touch the disk.
+- **Cause:** the default spool size is a server-wide trade-off for large uploads, not a privacy choice.
+- **Fix:** `app/server.py` parses the multipart body itself with Starlette's `MultiPartParser`, sets its spool size above the 10 MB upload limit (so the file stays in memory) and counts bytes while streaming, so an oversized upload is cut off early.
+- **Lesson:** "never stored on disk" has to be checked in the framework's upload handling, not only in our own code.
+
+### 2026-12-20: Mantine 9 renamed the Grid spacing prop
+
+- **Area:** UI
+- **Symptom:** `npm run build` failed in `tsc`: `Property 'gutter' does not exist on type ... GridProps`.
+- **Cause:** Mantine 9 uses `gap` (and `rowGap` / `columnGap`) on `Grid`; `gutter` is the Mantine 7/8 name.
+- **Fix:** `<Grid gap="xl">` in `frontend/src/ResultView.tsx`.
+- **Lesson:** check the installed version's `.d.ts` files rather than older examples; the type-check in `npm run build` catches these.
+
 ### 2026-12-20: Notebook 04 first ran on an outdated merged dataset
 
 - **Area:** data

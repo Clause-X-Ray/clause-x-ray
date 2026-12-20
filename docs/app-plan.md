@@ -70,8 +70,8 @@ The model predicts 22 topics; the UI shows them in groups, so the overview stays
 
 ### Done when
 
-- [ ] The API classifies a pasted text and an uploaded `.txt` / `.pdf`, tested with a fake classifier (no model needed in tests).
-- [ ] The frontend builds (`npm run build`), type-checks, and shows the start screen, result screen and download page.
+- [x] The API classifies a pasted text and an uploaded `.txt` / `.pdf`, tested with a fake classifier (no model needed in tests).
+- [x] The frontend builds (`npm run build`), type-checks, and shows the start screen, result screen and download page.
 - [ ] `clause-xray serve` serves API and built frontend on `localhost`; the browser loads nothing from outside.
 - [ ] The user has tried it on a real shop AGB with the real model and is happy with the result.
 
