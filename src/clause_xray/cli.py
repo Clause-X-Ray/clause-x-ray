@@ -28,7 +28,11 @@ docs/new-topics-plan.md with keyword rules + a cheap Gemini model, see ``clause_
 Resumable like ``judge``; a run stops cleanly at the daily request budget (``--rpd``), run it
 again the next day. ``label --estimate`` only counts and estimates, without the API.
 ``label-combine`` then writes data/labels/new_topics.csv from the saved answers (no API); it
-always covers all shops there, ``--set train|test`` needs ``--labels-out``.
+always covers all shops there, ``--set train|test`` needs ``--labels-out``. By default it reads
+Gemini's answers; ``--model-tag gemma-3-12b`` or ``--answers <csv>`` uses another labeller's.
+
+``label-export --to <folder>`` writes the selection and the prompt spec for labelling with Gemma
+on Colab (notebook 07, ``clause_xray.local_llm``); local only, the folder must not be in the repo.
 
 ``serve`` runs the local app (``clause_xray.app``, see docs/app.md): it loads the fine-tuned
 model once and serves the API and the built frontend on http://127.0.0.1:8000.
@@ -254,8 +258,22 @@ def cmd_label_combine(args: argparse.Namespace) -> int:
         return 2
     sel = _label_inputs(args)
     out_dir = args.out or data.REPO_ROOT / "data" / "merged"
-    answers = labeller.read_answers(out_dir, args.model)
-    log.info("Answers file %s: %d rows", labeller.answers_path(out_dir, args.model).name, len(answers))
+    # Which labeller's answers: Gemini (default, by --model), a local model by its tag (Gemma from
+    # notebook 07, file copied back into --out), or any answers file named directly.
+    if args.answers is not None:
+        answers_file = args.answers
+    elif args.model_tag is not None:
+        from clause_xray import local_llm
+
+        answers_file = local_llm.answers_path(out_dir, args.model_tag)
+    else:
+        answers_file = labeller.answers_path(out_dir, args.model)
+    if not answers_file.exists():
+        log.error("No answers file at %s", answers_file)
+        return 1
+    answers = labeller.read_answers_file(answers_file)
+    models = ", ".join(sorted(answers["model"].dropna().astype(str).unique())) if len(answers) else "none"
+    log.info("Answers file %s: %d rows (labeller: %s)", answers_file.name, len(answers), models)
     with step("Combine keyword candidates and LLM answers"):
         labels = labeller.combine(sel, answers)
     missing = len(sel) - len(labels)
@@ -266,6 +284,25 @@ def cmd_label_combine(args: argparse.Namespace) -> int:
     labels.to_csv(path, index=False, lineterminator="\n")
     log.info("Wrote %s (%d labels, %d in training)", path, len(labels), int(labels["in_training"].sum()))
     _log_label_summary(labels)
+    return 0
+
+
+def cmd_label_export(args: argparse.Namespace) -> int:
+    """Selection + prompt spec for notebook 07 (Gemma on Colab). Local only: no model, no API."""
+    from clause_xray import labeller, local_llm
+
+    sel = _label_inputs(args)
+    out_dir = args.out or data.REPO_ROOT / "data" / "merged"
+    gemini = labeller.answers_path(out_dir, args.model) if args.with_gemini_answers else None
+    try:
+        with step(f"Export {len(sel)} clauses for Colab"):
+            paths = local_llm.export_selection(sel, args.to, args.set, gemini_answers=gemini)
+    except ValueError as e:
+        log.error("%s", e)
+        return 2
+    for kind, path in paths.items():
+        log.info("  %-9s %s", kind, path)
+    log.info("Next: uv run python scripts/sync_to_drive.py, then open notebooks/07_label_gemma.ipynb on a Colab T4")
     return 0
 
 
@@ -527,7 +564,21 @@ def main(argv: list[str] | None = None) -> int:
     label_common(lc)
     lc.add_argument("--labels-out", type=Path, default=None,
                     help="output CSV (default data/labels/new_topics.csv, which needs --set all)")
+    which_answers = lc.add_mutually_exclusive_group()
+    which_answers.add_argument("--model-tag", default=None,
+                               help="use a local model's answers in --out, e.g. gemma-3-12b (notebook 07) "
+                                    "instead of Gemini's")
+    which_answers.add_argument("--answers", type=Path, default=None, help="use this answers CSV")
     lc.set_defaults(func=cmd_label_combine)
+
+    le = sub.add_parser("label-export",
+                        help="write the selection and the prompt for labelling on Colab (notebook 07; no model, no API)")
+    label_common(le)
+    le.add_argument("--to", type=Path, required=True,
+                    help="folder for the export, e.g. your Drive's clause-x-ray/labels-in (never inside the repo)")
+    le.add_argument("--with-gemini-answers", action="store_true",
+                    help="also copy the Gemini answers file of the current prompt (from --out), for the comparison")
+    le.set_defaults(func=cmd_label_export)
 
     sv = sub.add_parser(
         "serve",
