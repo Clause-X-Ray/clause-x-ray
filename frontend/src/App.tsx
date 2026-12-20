@@ -14,7 +14,7 @@ import { HowItWorksPage } from "./HowItWorksPage";
 import { LogoMark } from "./icons";
 import { WEBSITE_LABEL, WEBSITE_URL } from "./links";
 import { PlannedPage } from "./PlannedPage";
-import { deploymentOf } from "./privacy";
+import { deploymentOf, DISCLAIMER_SHORT } from "./privacy";
 import { ResultView } from "./ResultView";
 import { StartScreen } from "./StartScreen";
 
@@ -152,8 +152,11 @@ export function App() {
       <footer className="cx-footer">
         <div className="cx-bar">
           <p>
-            Clause X-ray {version && <span className="cx-mono">{version}</span>} · Keine
-            Rechtsberatung · Nur deutschsprachige Shop-AGB
+            Clause X-ray {version && <span className="cx-mono">{version}</span>} ·{" "}
+            <a className="cx-link-inline" href={PAGE_HASH.how}>
+              {DISCLAIMER_SHORT}
+            </a>{" "}
+            · Nur deutschsprachige Shop-AGB
           </p>
           <nav className="cx-header-actions" aria-label="Weitere Seiten">
             <a className="cx-link" href={PAGE_HASH.how}>

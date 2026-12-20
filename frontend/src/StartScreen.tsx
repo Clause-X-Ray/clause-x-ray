@@ -7,7 +7,7 @@ import { useState } from "react";
 
 import { classifyFile, classifyText, type ClassifyResult } from "./api";
 import { InfoIcon, UploadIcon } from "./icons";
-import { PrivacyText, type Deployment } from "./privacy";
+import { DISCLAIMER_SHORT, PrivacyText, type Deployment } from "./privacy";
 
 // Same limit as the backend (MAX_UPLOAD_BYTES), until /api/health has given the real one.
 const DEFAULT_MAX_BYTES = 10 * 1024 * 1024;
@@ -162,7 +162,7 @@ export function StartScreen({
             AGB durchleuchten
           </Button>
           <p className="cx-note">
-            <PrivacyText deployment={deployment} onDownload={onDownload} />
+            <PrivacyText deployment={deployment} onDownload={onDownload} /> {DISCLAIMER_SHORT}
           </p>
         </Stack>
       </Stack>

@@ -59,3 +59,13 @@ export function processedWhere(deployment: Deployment): string | null {
   if (deployment === "hosted") return "auf dem Server verarbeitet";
   return null;
 }
+
+// Disclaimer about the model's results, in one place like the privacy texts. The wording is
+// a proposal, not checked by a lawyer. Full text: "So funktioniert es" (section "Grenzen und
+// Haftung"). Short form: start screen, result view, footer.
+export const DISCLAIMER_FULL =
+  "Die Ergebnisse erzeugt ein KI-Modell (maschinelles Lernen). Sie können falsch oder " +
+  "unvollständig sein und ersetzen keine Rechtsberatung. Prüfen Sie wichtige Stellen immer im " +
+  "Originaltext. Die Nutzung erfolgt ohne Gewähr; für die Richtigkeit der Ergebnisse wird " +
+  "keine Haftung übernommen, soweit gesetzlich zulässig.";
+export const DISCLAIMER_SHORT = "KI-Ergebnis, kann Fehler enthalten. Keine Rechtsberatung, ohne Gewähr.";

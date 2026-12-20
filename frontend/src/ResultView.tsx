@@ -17,7 +17,7 @@ import {
   type Group as TopicGroup,
 } from "./api";
 import { HatchIcon, InfoIcon } from "./icons";
-import { processedWhere, type Deployment } from "./privacy";
+import { DISCLAIMER_SHORT, processedWhere, type Deployment } from "./privacy";
 import { topicColor } from "./theme";
 
 interface Props {
@@ -118,6 +118,11 @@ export function ResultView({ result, deployment, onNew }: Props) {
             Neues Dokument
           </Button>
         </div>
+        {/* The model can be wrong: said once, above the clauses, calmly (no warning colour). */}
+        <p className="cx-disclaimer">
+          <InfoIcon size={14} />
+          {DISCLAIMER_SHORT}
+        </p>
 
         {filter && (
           <p className="cx-filter-note">

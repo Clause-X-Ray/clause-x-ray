@@ -4,6 +4,8 @@ Upload the AGB of an online shop, see every clause tagged with its topic and jum
 
 The UI is German (formal "Sie"), and so are the topic names and every message the API returns to the user. The design follows the Stitch design system ("Radiograph Legal Reader"): flat, system fonts, light and dark following the system setting. Pages: start, result (overview, the "Röntgenbild" document map, the clauses), "So funktioniert es", "Geplante Funktionen", "App herunterladen".
 
+**Disclaimer.** The results come from a machine-learning model and can be wrong. A short form ("KI-Ergebnis, kann Fehler enthalten. Keine Rechtsberatung, ohne Gewähr.") stands under the start button, above the clauses of a result and in the footer (linked to "So funktioniert es"); the full text ("ohne Gewähr", no liability as far as legally permitted) is in the section "Grenzen und Haftung" there. Both live in `frontend/src/privacy.tsx`. The wording has not been checked by a lawyer.
+
 ## Run the app with Docker
 
 The easiest way: one command, no Python or Node setup on the host. You need Docker and the fine-tuned model folder (see below). The image contains the app and the built frontend; the model is mounted read-only from `models/`.
@@ -87,7 +89,7 @@ cd frontend && npm run build      # type-check (tsc) and production build
 | `serve` command | `src/clause_xray/cli.py` |
 | Frontend (React, Mantine) | `frontend/src/` |
 | Design tokens and Mantine theme | `frontend/src/theme.ts`, `frontend/src/styles.css` |
-| Privacy statements per deployment mode | `frontend/src/privacy.tsx` |
+| Privacy statements per deployment mode, and the disclaimer | `frontend/src/privacy.tsx` |
 | External links (GitHub, contributing guide, omartra.de, AGB-DE) | `frontend/src/links.ts` |
 | Planned features list | `frontend/src/PlannedPage.tsx` (from app-plan.md and new-topics-plan.md) |
 | Tests | `tests/test_app.py` |

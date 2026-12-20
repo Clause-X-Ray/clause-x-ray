@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 
 import { BackLink } from "./DownloadPage";
 import { AGB_DE_URL, GITHUB_URL } from "./links";
-import { PrivacyText, type Deployment } from "./privacy";
+import { DISCLAIMER_FULL, PrivacyText, type Deployment } from "./privacy";
 
 interface Props {
   onBack: () => void;
@@ -89,7 +89,7 @@ export function HowItWorksPage({ onBack, onDownload, deployment, version }: Prop
         </p>
       </Section>
 
-      <Section title="Grenzen">
+      <Section title="Grenzen und Haftung">
         <ul>
           <li>Unterstützt werden nur deutschsprachige AGB von Online-Shops.</li>
           <li>
@@ -98,13 +98,11 @@ export function HowItWorksPage({ onBack, onDownload, deployment, version }: Prop
           </li>
           <li>Eine Klausel kann ein falsches Thema bekommen, auch ohne „unsicher“-Markierung.</li>
         </ul>
-      </Section>
-
-      <Section title="Keine Rechtsberatung">
         <p>
           Clause X-ray hilft beim Finden, nicht beim Bewerten. Ob eine Klausel wirksam oder
           fair ist, beurteilt die App nicht.
         </p>
+        <p>{DISCLAIMER_FULL}</p>
       </Section>
 
       <Section title="Datenschutz">
