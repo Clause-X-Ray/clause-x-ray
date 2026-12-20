@@ -34,6 +34,7 @@ from clause_xray.app.analyse import (
     InputError,
     analyse,
     check_text,
+    de_int,
     extract_text,
 )
 from clause_xray.app.classifier import Classifier
@@ -59,12 +60,17 @@ SECURITY_HEADERS = {
 # ("\u00e4"), so 6 bytes per character always fits MAX_TEXT_CHARS of text. The exact limit
 # is checked on the decoded text.
 MAX_JSON_BYTES = 6 * MAX_TEXT_CHARS
-TOO_LONG_TEXT = f"The text is longer than {MAX_TEXT_CHARS:,} characters. Upload one AGB at a time."
+# Messages for the user are German, like the UI (see analyse.InputError).
+TOO_LONG_TEXT = (
+    f"Der Text ist länger als {de_int(MAX_TEXT_CHARS)} Zeichen. "
+    "Laden Sie bitte nur eine AGB auf einmal hoch."
+)
+WRONG_BODY = 'Senden Sie JSON {"text": "..."} oder laden Sie eine Datei hoch.'
 
 
 def _too_large_file() -> InputError:
     return InputError(
-        f"The file is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB.", status_code=413
+        f"Die Datei ist größer als {MAX_UPLOAD_BYTES // (1024 * 1024)} MB.", status_code=413
     )
 
 
@@ -99,10 +105,10 @@ async def _read_json_text(request: Request) -> str:
     try:
         payload = json.loads(body)
     except ValueError as e:  # also UnicodeDecodeError
-        raise InputError('Send JSON {"text": "..."} or a file upload.', status_code=400) from e
+        raise InputError(WRONG_BODY, status_code=400) from e
     text = payload.get("text") if isinstance(payload, dict) else None
     if not isinstance(text, str):
-        raise InputError('Send JSON {"text": "..."} or a file upload.', status_code=400)
+        raise InputError(WRONG_BODY, status_code=400)
     return text
 
 
@@ -123,11 +129,19 @@ async def _read_upload(request: Request) -> tuple[str, bytes]:
     try:
         form = await parser.parse()
     except MultiPartException as e:
-        raise InputError(f"The upload could not be read: {e.message}", status_code=400) from e
+        # Starlette's message is English and technical ("Too many files"): log it, show a
+        # German one. It names limits, never content of the upload.
+        log.info("Multipart upload rejected: %s", e.message)
+        raise InputError(
+            "Der Upload konnte nicht gelesen werden. Laden Sie bitte genau eine Datei hoch.",
+            status_code=400,
+        ) from e
     try:
         upload = form.get("file")
         if not isinstance(upload, UploadFile):
-            raise InputError("Send the document as a form field named 'file'.", status_code=400)
+            raise InputError(
+                "Senden Sie das Dokument als Formularfeld mit dem Namen 'file'.", status_code=400
+            )
         return upload.filename or "", await upload.read()
     finally:
         await form.close()
@@ -176,7 +190,10 @@ def create_app(classifier: Classifier, static_dir: Path | None = FRONTEND_DIST) 
                 type(e).__name__, where, request.method, request.url.path,
             )
             response = JSONResponse(
-                {"detail": "Something went wrong on the server. The document was not classified."},
+                {
+                    "detail": "Auf dem Server ist ein Fehler aufgetreten. "
+                    "Das Dokument wurde nicht durchleuchtet."
+                },
                 status_code=500,
             )
         response.headers.update(SECURITY_HEADERS)

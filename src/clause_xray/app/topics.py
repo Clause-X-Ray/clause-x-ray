@@ -6,7 +6,8 @@ Defined once, here, in the backend, because they are a modelling decision (which
 exist, which ones count as expected in a shop AGB) and must change together with the model:
 step 2 of ``docs/app-plan.md`` adds new topics, and then only this file and the model change.
 
-The tables follow ``docs/app-plan.md`` (step 1) exactly.
+The tables follow ``docs/app-plan.md`` (step 1) exactly; the names shown to the user are
+German (the plan lists them in English).
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ class TopicGroup:
     """A group of model topics shown as one entry in the overview."""
 
     id: str  # stable key for the frontend (filters, anchors)
-    name: str  # shown to the user
+    name: str  # shown to the user (German, like the whole UI)
     topics: tuple[str, ...]
     # Groups that matter most to a customer get a "Read first" entry with a jump link.
     read_first: bool = False
@@ -27,30 +28,30 @@ class TopicGroup:
 
 # Order = order in the overview: the "Read first" groups first, "Other" last.
 GROUPS: tuple[TopicGroup, ...] = (
-    TopicGroup("withdrawal", "Withdrawal", ("withdrawal",), read_first=True),
+    TopicGroup("withdrawal", "Widerruf", ("withdrawal",), read_first=True),
     TopicGroup(
         "payment",
-        "Payment and prices",
+        "Zahlung und Preise",
         ("payment", "prices", "retentionOfTitle"),
         read_first=True,
     ),
-    TopicGroup("delivery", "Delivery", ("delivery",), read_first=True),
-    TopicGroup("warranty", "Warranty", ("warranty",), read_first=True),
-    TopicGroup("liability", "Liability", ("liability",), read_first=True),
-    TopicGroup("personalData", "Personal data", ("personalData",)),
+    TopicGroup("delivery", "Lieferung", ("delivery",), read_first=True),
+    TopicGroup("warranty", "Gewährleistung", ("warranty",), read_first=True),
+    TopicGroup("liability", "Haftung", ("liability",), read_first=True),
+    TopicGroup("personalData", "Personenbezogene Daten", ("personalData",)),
     TopicGroup(
         "contract",
-        "Contract formation",
+        "Vertragsschluss und Geltung",
         ("conclusionOfContract", "applicability", "textStorage", "contractLanguage"),
     ),
     TopicGroup(
         "law",
-        "Law and disputes",
+        "Recht und Streitbeilegung",
         ("applicableLaw", "placeOfJurisdiction", "arbitration"),
     ),
     TopicGroup(
         "other",
-        "Other",
+        "Sonstiges",
         (
             "age",
             "changes",
@@ -63,31 +64,35 @@ GROUPS: tuple[TopicGroup, ...] = (
     ),
 )
 
-# Readable names for the 22 AGB-DE topic codes. Kept close to the codes on purpose: the
-# dataset defines the topics, and a freer wording would promise more than the label means.
+# German display names for the 22 AGB-DE topic codes (the UI is German). Kept close to the
+# codes on purpose: the dataset defines the topics, and a freer wording would promise more
+# than the label means. Where German law has a fixed term for the topic, that term is used
+# (Widerrufsrecht, Eigentumsvorbehalt, Gerichtsstand, Salvatorische Klausel), so a reader
+# recognises the heading they would look for in the AGB. The codes themselves stay English:
+# they are the model's labels and the frontend's keys.
 TOPIC_LABELS: dict[str, str] = {
-    "age": "Age",
-    "applicability": "Scope of the terms",
-    "applicableLaw": "Applicable law",
-    "arbitration": "Dispute resolution",
-    "changes": "Changes to the terms",
-    "codeOfConduct": "Code of conduct",
-    "conclusionOfContract": "Conclusion of contract",
-    "contractLanguage": "Contract language",
-    "delivery": "Delivery",
-    "description": "Description",
-    "disposal": "Disposal",
-    "intellectualProperty": "Intellectual property",
-    "liability": "Liability",
-    "payment": "Payment",
-    "personalData": "Personal data",
-    "placeOfJurisdiction": "Place of jurisdiction",
-    "prices": "Prices",
-    "retentionOfTitle": "Retention of title",
-    "severability": "Severability",
-    "textStorage": "Storage of the contract text",
-    "warranty": "Warranty",
-    "withdrawal": "Withdrawal",
+    "age": "Mindestalter",
+    "applicability": "Geltungsbereich",
+    "applicableLaw": "Anwendbares Recht",
+    "arbitration": "Streitbeilegung",
+    "changes": "Änderungen der AGB",
+    "codeOfConduct": "Verhaltenskodizes",
+    "conclusionOfContract": "Vertragsschluss",
+    "contractLanguage": "Vertragssprache",
+    "delivery": "Lieferung",
+    "description": "Beschreibung",
+    "disposal": "Entsorgung",
+    "intellectualProperty": "Geistiges Eigentum",
+    "liability": "Haftung",
+    "payment": "Zahlung",
+    "personalData": "Personenbezogene Daten",
+    "placeOfJurisdiction": "Gerichtsstand",
+    "prices": "Preise",
+    "retentionOfTitle": "Eigentumsvorbehalt",
+    "severability": "Salvatorische Klausel",
+    "textStorage": "Speicherung des Vertragstextes",
+    "warranty": "Gewährleistung",
+    "withdrawal": "Widerrufsrecht",
 }
 
 # Completeness check: the 9 topics that at least 73% of the AGB-DE contracts contain

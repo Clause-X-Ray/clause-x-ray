@@ -28,7 +28,8 @@ import numpy as np
 from clause_xray import clean
 from clause_xray.app import topics
 from clause_xray.app.classifier import Classifier
-from clause_xray.collect.extract import split_clauses
+from clause_xray.app.language import is_probably_german, language_warning
+from clause_xray.collect.extract import language_scores, split_clauses
 
 log = logging.getLogger(__name__)
 
@@ -41,7 +42,11 @@ ALLOWED_SUFFIXES = (".txt", ".pdf")
 
 
 class InputError(Exception):
-    """The input cannot be classified; ``message`` is shown to the user as is."""
+    """The input cannot be classified; ``message`` is shown to the user as is.
+
+    Messages are German, formal "Sie", like the whole UI: the frontend shows them unchanged
+    near the upload form, so they are written for the user, not for a developer.
+    """
 
     def __init__(self, message: str, status_code: int = 422):
         super().__init__(message)
@@ -49,14 +54,22 @@ class InputError(Exception):
         self.status_code = status_code
 
 
+def de_int(n: int) -> str:
+    """``n`` with German thousands separators ("200.000"), for messages shown to the user."""
+    return f"{n:,}".replace(",", ".")
+
+
 def check_text(text: str) -> str:
     """Return ``text`` if it is non-empty and within :data:`MAX_TEXT_CHARS`, else raise."""
     if not text or not text.strip():
-        raise InputError("The document is empty. Paste the AGB text or upload a .txt or .pdf file.")
+        raise InputError(
+            "Das Dokument ist leer. Fügen Sie den AGB-Text ein oder laden Sie eine .txt- oder "
+            ".pdf-Datei hoch."
+        )
     if len(text) > MAX_TEXT_CHARS:
         raise InputError(
-            f"The document has {len(text):,} characters; the limit is {MAX_TEXT_CHARS:,}. "
-            "Upload one AGB at a time.",
+            f"Das Dokument hat {de_int(len(text))} Zeichen; die Grenze liegt bei "
+            f"{de_int(MAX_TEXT_CHARS)}. Laden Sie bitte nur eine AGB auf einmal hoch.",
             status_code=413,
         )
     return text
@@ -96,8 +109,9 @@ def decode_txt(data: bytes) -> str:
     bad = text.count("\x00") + text.count("\ufffd")
     if bad > max(5, MAX_BAD_CHAR_SHARE * len(text)):
         raise InputError(
-            "The text file could not be read: it is not plain text in a known encoding "
-            "(UTF-8, UTF-16 or Windows-1252). Save it as UTF-8 text or paste the text."
+            "Die Textdatei konnte nicht gelesen werden: Sie enthält keinen reinen Text in einer "
+            "bekannten Kodierung (UTF-8, UTF-16 oder Windows-1252). Speichern Sie die Datei als "
+            "UTF-8-Text oder fügen Sie den Text ein."
         )
     return text
 
@@ -190,9 +204,9 @@ def extract_text(filename: str, data: bytes) -> str:
     """
     suffix = "." + filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
     if suffix not in ALLOWED_SUFFIXES:
-        raise InputError("Only .txt and .pdf files are supported.", status_code=415)
+        raise InputError("Nur .txt- und .pdf-Dateien werden unterstützt.", status_code=415)
     if not data:
-        raise InputError("The file is empty.")
+        raise InputError("Die Datei ist leer.")
     if suffix == ".txt":
         return decode_txt(data)
     from pypdf import PdfReader
@@ -203,15 +217,18 @@ def extract_text(filename: str, data: bytes) -> str:
         # Many published PDFs are "encrypted" only with an owner password (no editing) and
         # open with an empty user password; only a real user password stops us.
         if reader.is_encrypted and not reader.decrypt(""):
-            raise InputError("The PDF is password-protected. Save it without a password first.")
+            raise InputError(
+                "Die PDF-Datei ist passwortgeschützt. Speichern Sie sie zuerst ohne Passwort."
+            )
         pages = [page.extract_text() or "" for page in reader.pages]
     except DependencyError as e:
         # AES-encrypted PDFs need the optional `cryptography` package, which we do not ship,
         # even when they open without a password.
         log.warning("Could not read an uploaded PDF (%s)", type(e).__name__)
         raise InputError(
-            "This PDF is encrypted, and encrypted PDFs are not supported yet. Copy the text "
-            "into the text field, or save the PDF again without encryption."
+            "Diese PDF-Datei ist verschlüsselt, und verschlüsselte PDF-Dateien werden noch nicht "
+            "unterstützt. Fügen Sie den Text in das Textfeld ein oder speichern Sie die PDF-Datei "
+            "ohne Verschlüsselung."
         ) from e
     except (PyPdfError, ValueError, KeyError, TypeError, NotImplementedError, RecursionError) as e:
         # Damaged or unusual files: pypdf raises PdfReadError, ParseError, LimitReachedError
@@ -219,12 +236,14 @@ def extract_text(filename: str, data: bytes) -> str:
         # nested objects can hit the recursion limit. The type is enough for the log; the
         # message may quote the file's content.
         log.warning("Could not read an uploaded PDF (%s)", type(e).__name__)
-        raise InputError("The PDF could not be read. Is it a valid PDF file?") from e
+        raise InputError(
+            "Die PDF-Datei konnte nicht gelesen werden. Ist es eine gültige PDF-Datei?"
+        ) from e
     text = pdf_pages_to_text(pages)
     if not text.strip():
         raise InputError(
-            "The PDF has no text layer (probably a scan). Copy the text into the text field "
-            "or use a PDF with selectable text."
+            "Die PDF-Datei enthält keine Textebene (vermutlich ein Scan). Fügen Sie den Text in "
+            "das Textfeld ein oder verwenden Sie eine PDF-Datei mit markierbarem Text."
         )
     return text
 
@@ -253,16 +272,24 @@ def analyse(text: str, classifier: Classifier) -> dict[str, Any]:
     Returns a JSON-ready dict: ``clauses`` (document order), ``groups`` (overview order, with
     counts, unsure counts and the first clause of each), ``missing_topics`` (completeness
     list; each with the first unsure clause of that topic, or None),
-    ``topic_labels``, ``unsure_threshold``, ``stats`` and ``model``. Raises
+    ``topic_labels``, ``unsure_threshold``, ``stats``, ``model`` and ``language_warning``
+    (a German message when the text is probably not German, else None). Raises
     :class:`InputError` for empty or oversized text or text without clauses.
     """
     t0 = time.perf_counter()
     check_text(text)
     parts = split_clauses(text)
     if not parts:
+        # The splitter drops English paragraphs as page furniture (see app.language), so an
+        # English AGB ends here: say why, instead of the generic message below.
+        if not is_probably_german(text):
+            raise InputError(
+                "Keine Klauseln gefunden: Der Text scheint nicht auf Deutsch zu sein. Derzeit "
+                "werden nur deutschsprachige AGB von Online-Shops unterstützt."
+            )
         raise InputError(
-            "No clauses found. The text should be the terms and conditions (AGB) of a shop, "
-            "with headings and paragraphs."
+            "Keine Klauseln gefunden. Der Text sollte die Allgemeinen Geschäftsbedingungen (AGB) "
+            "eines Online-Shops sein, mit Überschriften und Absätzen."
         )
     t_split = time.perf_counter() - t0
 
@@ -330,6 +357,13 @@ def analyse(text: str, classifier: Classifier) -> dict[str, Any]:
     ]
 
     n_unsure = sum(c["unsure"] for c in clauses)
+    # The model only knows German AGB. A text in another language is still classified (the
+    # user may want the result anyway), but the result says the topics are unreliable.
+    warning = language_warning(text)
+    if warning:
+        # The share is a number about the text, not text from it: safe to log.
+        de, en = language_scores(text)
+        log.warning("Text is probably not German (German stop words %.2f, English %.2f)", de, en)
     total = time.perf_counter() - t0
     # Counts and timings only: no clause text, no title, no file name.
     log.info(
@@ -351,4 +385,5 @@ def analyse(text: str, classifier: Classifier) -> dict[str, Any]:
             "seconds": round(total, 3),
         },
         "model": {"name": classifier.name, "device": classifier.device},
+        "language_warning": warning,
     }

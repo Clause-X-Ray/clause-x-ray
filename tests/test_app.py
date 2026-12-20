@@ -17,7 +17,7 @@ pytest.importorskip("fastapi")  # dependency group "app"
 from fastapi.testclient import TestClient
 
 from clause_xray.app import analyse as analyse_mod
-from clause_xray.app import server, topics
+from clause_xray.app import language, server, topics
 from clause_xray.app.classifier import MODEL_DIR_ENV, resolve_model_dir
 
 # One marker word per clause, so the logging test can check none of them leaks.
@@ -174,19 +174,19 @@ def test_classify_pdf_upload(client: TestClient):
 def test_pdf_without_text_layer_is_rejected_with_a_message(client: TestClient):
     resp = client.post("/api/classify", files={"file": ("scan.pdf", make_pdf([]))})
     assert resp.status_code == 422
-    assert "no text layer" in resp.json()["detail"]
+    assert "keine Textebene" in resp.json()["detail"]
 
 
 def test_broken_pdf_is_rejected(client: TestClient):
     resp = client.post("/api/classify", files={"file": ("x.pdf", b"%PDF-1.4 not really")})
     assert resp.status_code == 422
-    assert "could not be read" in resp.json()["detail"]
+    assert "konnte nicht gelesen werden" in resp.json()["detail"]
 
 
 def test_other_file_types_are_rejected(client: TestClient):
     resp = client.post("/api/classify", files={"file": ("agb.docx", b"PK\x03\x04")})
     assert resp.status_code == 415
-    assert ".txt and .pdf" in resp.json()["detail"]
+    assert ".txt- und .pdf" in resp.json()["detail"]
 
 
 # ---------------------------------------------------------------------------
@@ -277,7 +277,7 @@ def test_utf16_txt_upload_is_decoded(client: TestClient, encoding: str, bom: byt
 def test_garbage_txt_upload_is_rejected(client: TestClient, fake: FakeClassifier, data: bytes):
     resp = client.post("/api/classify", files={"file": ("agb.txt", data)})
     assert resp.status_code == 422
-    assert "could not be read" in resp.json()["detail"]
+    assert "konnte nicht gelesen werden" in resp.json()["detail"]
     assert fake.inputs == []
 
 
@@ -299,7 +299,7 @@ def test_pdf_library_errors_become_a_clean_json_error(
     resp = client.post("/api/classify", files={"file": ("agb.pdf", make_pdf(["x"]))})
     assert resp.status_code == 422
     assert resp.headers["content-type"].startswith("application/json")
-    assert "could not be read" in resp.json()["detail"]
+    assert "konnte nicht gelesen werden" in resp.json()["detail"]
     assert "default-src 'self'" in resp.headers["content-security-policy"]
 
 
@@ -315,7 +315,7 @@ def test_encrypted_pdf_needing_cryptography_says_not_supported(
     monkeypatch.setattr(pypdf, "PdfReader", aes_reader)
     resp = client.post("/api/classify", files={"file": ("agb.pdf", make_pdf(["x"]))})
     assert resp.status_code == 422
-    assert "encrypted PDFs are not supported yet" in resp.json()["detail"]
+    assert "verschlüsselte PDF-Dateien werden noch nicht unterstützt" in resp.json()["detail"]
 
 
 # ---------------------------------------------------------------------------
@@ -327,7 +327,7 @@ def test_encrypted_pdf_needing_cryptography_says_not_supported(
 def test_empty_text_is_rejected(client: TestClient, text: str):
     resp = client.post("/api/classify", json={"text": text})
     assert resp.status_code == 422
-    assert "empty" in resp.json()["detail"]
+    assert "leer" in resp.json()["detail"]
 
 
 def test_empty_file_is_rejected(client: TestClient):
@@ -338,7 +338,7 @@ def test_empty_file_is_rejected(client: TestClient):
 def test_text_without_clauses_is_rejected(client: TestClient):
     resp = client.post("/api/classify", json={"text": "Hallo"})
     assert resp.status_code == 422
-    assert "No clauses found" in resp.json()["detail"]
+    assert "Keine Klauseln gefunden" in resp.json()["detail"]
 
 
 def test_missing_text_field_is_rejected(client: TestClient):
@@ -349,7 +349,7 @@ def test_missing_text_field_is_rejected(client: TestClient):
 def test_oversized_text_is_rejected(client: TestClient, fake: FakeClassifier):
     resp = client.post("/api/classify", json={"text": "a" * (analyse_mod.MAX_TEXT_CHARS + 1)})
     assert resp.status_code == 413
-    assert "limit" in resp.json()["detail"]
+    assert "Grenze" in resp.json()["detail"]
     assert fake.inputs == []  # rejected before the model
 
 
@@ -357,7 +357,7 @@ def test_oversized_upload_is_rejected_by_content_length(client: TestClient):
     big = b"a" * (analyse_mod.MAX_UPLOAD_BYTES + 100 * 1024)
     resp = client.post("/api/classify", files={"file": ("agb.txt", big)})
     assert resp.status_code == 413
-    assert "larger than" in resp.json()["detail"]
+    assert "größer als" in resp.json()["detail"]
 
 
 def test_oversized_upload_is_cut_off_while_streaming(
@@ -386,7 +386,7 @@ def test_oversized_json_body_is_rejected_by_content_length(
         headers={"content-type": "application/json"},
     )
     assert resp.status_code == 413
-    assert "longer than" in resp.json()["detail"]
+    assert "länger als" in resp.json()["detail"]
 
 
 def test_oversized_json_body_without_length_is_cut_off_while_streaming(
@@ -438,7 +438,7 @@ def test_uploads_stay_in_memory(client: TestClient, monkeypatch: pytest.MonkeyPa
     # Parsed completely in memory; then rejected for its length, which is fine here.
     assert rolled == []
     assert resp.status_code == 413
-    assert "characters" in resp.json()["detail"]
+    assert "Zeichen" in resp.json()["detail"]
 
 
 # ---------------------------------------------------------------------------
@@ -483,7 +483,7 @@ def test_completeness_list(client: TestClient):
     ]
     assert r["missing_topics"][1] == {
         "topic": "delivery",
-        "label": "Delivery",
+        "label": "Lieferung",
         "group": "delivery",
         "unsure_match_clause_id": None,
     }
@@ -591,7 +591,7 @@ def test_unhandled_error_gives_json_with_headers_and_logs_no_text(
     resp = c.post("/api/classify", json={"text": SAMPLE})
     assert resp.status_code == 500
     assert resp.headers["content-type"].startswith("application/json")
-    assert "went wrong" in resp.json()["detail"]
+    assert "Fehler aufgetreten" in resp.json()["detail"]
     assert "default-src 'self'" in resp.headers["content-security-policy"]
     assert resp.headers["x-content-type-options"] == "nosniff"
     for word in SECRET_WORDS:
@@ -664,3 +664,73 @@ def test_resolve_model_dir(tmp_path, monkeypatch: pytest.MonkeyPatch):
     assert resolve_model_dir(tmp_path) == tmp_path.resolve()
     monkeypatch.setenv(MODEL_DIR_ENV, str(tmp_path))
     assert resolve_model_dir(None) == tmp_path.resolve()
+
+
+# ---------------------------------------------------------------------------
+# Language check: the model only knows German AGB, other languages get a warning.
+
+ENGLISH_AGB = """\
+1. Scope
+These terms and conditions apply to all orders placed by consumers through our online shop.
+The presentation of products in the shop does not constitute a legally binding offer.
+
+2. Right of withdrawal
+You have the right to withdraw from this contract within fourteen days without giving any
+reason. The withdrawal period expires fourteen days after the day on which you acquire
+physical possession of the goods.
+
+3. Liability
+We are liable without limitation for damages resulting from injury to life, body or health.
+The law of the Federal Republic of Germany applies.
+"""
+
+
+FRENCH_AGB = """\
+1. Champ d'application
+Les présentes conditions générales de vente s'appliquent à toutes les commandes passées par
+des consommateurs sur notre boutique en ligne. La présentation des produits ne constitue pas
+une offre juridiquement contraignante.
+
+2. Droit de rétractation
+Vous disposez d'un délai de quatorze jours pour exercer votre droit de rétractation sans avoir
+à justifier de motifs. Nous sommes responsables sans limitation des dommages résultant d'une
+atteinte à la vie, au corps ou à la santé.
+"""
+
+
+def test_german_text_gets_no_language_warning(client: TestClient):
+    # SAMPLE spells umlauts as "ae"/"ue", like some plain-text exports: it must still pass.
+    assert language.is_probably_german(SAMPLE)
+    r = client.post("/api/classify", json={"text": SAMPLE}).json()
+    assert r["language_warning"] is None
+
+
+def test_other_language_is_classified_with_a_warning(client: TestClient):
+    assert not language.is_probably_german(FRENCH_AGB)
+    resp = client.post("/api/classify", json={"text": FRENCH_AGB})
+    # Not rejected: the clauses are there, the warning says the topics are unreliable.
+    assert resp.status_code == 200
+    r = resp.json()
+    assert len(r["clauses"]) == 2  # one per section: the wrapped lines are joined
+    assert "nicht auf Deutsch" in r["language_warning"]
+
+
+def test_english_text_gets_a_language_message_instead_of_no_clauses(client: TestClient):
+    # The splitter drops English paragraphs (page furniture on crawled pages), so nothing is
+    # left to classify; the message must say why.
+    assert not language.is_probably_german(ENGLISH_AGB)
+    resp = client.post("/api/classify", json={"text": ENGLISH_AGB})
+    assert resp.status_code == 422
+    assert "nicht auf Deutsch" in resp.json()["detail"]
+
+
+def test_short_text_counts_as_german():
+    # Too few words to judge: an English heading must not trigger the warning.
+    assert language.is_probably_german("Terms and conditions of our shop")
+    assert language.is_probably_german("")
+    assert language.language_warning("Terms and conditions of our shop") is None
+
+
+def test_german_text_with_english_product_names_passes():
+    german = SAMPLE + "\nWir liefern Smart Home Kits, Gaming Headsets und Wireless Chargers.\n"
+    assert language.language_warning(german) is None
