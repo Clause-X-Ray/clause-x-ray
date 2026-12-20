@@ -734,3 +734,38 @@ def test_short_text_counts_as_german():
 def test_german_text_with_english_product_names_passes():
     german = SAMPLE + "\nWir liefern Smart Home Kits, Gaming Headsets und Wireless Chargers.\n"
     assert language.language_warning(german) is None
+
+
+# ---------------------------------------------------------------------------
+# Deployment mode: decides the privacy statement the UI shows.
+
+
+def test_deployment_defaults_to_local(fake: FakeClassifier, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv(server.DEPLOYMENT_ENV, raising=False)
+    c = TestClient(server.create_app(fake, static_dir=None))
+    assert c.get("/api/health").json()["deployment"] == "local"
+
+
+@pytest.mark.parametrize("value", ["hosted", " Hosted "])
+def test_hosted_deployment_from_the_environment(
+    fake: FakeClassifier, monkeypatch: pytest.MonkeyPatch, value: str
+):
+    monkeypatch.setenv(server.DEPLOYMENT_ENV, value)
+    c = TestClient(server.create_app(fake, static_dir=None))
+    assert c.get("/api/health").json()["deployment"] == "hosted"
+
+
+def test_deployment_argument_wins_over_the_environment(
+    fake: FakeClassifier, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv(server.DEPLOYMENT_ENV, "hosted")
+    c = TestClient(server.create_app(fake, static_dir=None, deployment="local"))
+    assert c.get("/api/health").json()["deployment"] == "local"
+
+
+def test_unknown_deployment_is_refused_at_startup(
+    fake: FakeClassifier, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv(server.DEPLOYMENT_ENV, "hostd")
+    with pytest.raises(ValueError, match="hostd"):
+        server.create_app(fake, static_dir=None)

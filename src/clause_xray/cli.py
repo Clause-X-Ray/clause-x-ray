@@ -210,9 +210,12 @@ def cmd_serve(args: argparse.Namespace) -> int:
         return 1
     try:
         model_dir = app_classifier.resolve_model_dir(args.model_dir)
-    except FileNotFoundError as e:
+        # Checked before the model loads: a wrong mode fails in a second, not after it.
+        deployment = server.resolve_deployment()
+    except (FileNotFoundError, ValueError) as e:
         log.error("%s", e)
         return 1
+    log.info("Deployment mode: %s (%s)", deployment, server.DEPLOYMENT_ENV)
     in_container = os.environ.get(IN_CONTAINER_ENV) == "1"
     if in_container:
         # Inside Docker the app must listen on 0.0.0.0 to be reachable through the published
@@ -233,7 +236,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
     with step(f"Load model from {model_dir}"):
         clf = app_classifier.GbertClassifier(model_dir)
     log.info("Model %s on %s, %d topics", clf.name, clf.device, len(clf.labels))
-    app = server.create_app(clf, static_dir=server.FRONTEND_DIST)
+    app = server.create_app(clf, static_dir=server.FRONTEND_DIST, deployment=deployment)
     if (server.FRONTEND_DIST / "index.html").is_file():
         log.info("Serving the frontend from %s", server.FRONTEND_DIST)
     else:

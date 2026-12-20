@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import traceback
 from collections.abc import AsyncGenerator
 from pathlib import Path
@@ -43,6 +44,32 @@ from clause_xray.data import REPO_ROOT
 log = logging.getLogger(__name__)
 
 FRONTEND_DIST = REPO_ROOT / "frontend" / "dist"
+
+# Where this app runs, which decides the privacy statement the UI shows:
+# - "local": on the user's own computer (Docker, `clause-xray serve`, later the desktop app);
+#   the document never leaves that computer.
+# - "hosted": a public web version on a server (docs/app-plan.md step 5a); the document is
+#   sent to that server, so the UI must not promise "stays on this computer".
+# The frontend reads it from /api/health and keeps the wording in one module
+# (frontend/src/privacy.ts). Default "local": that is how the app is run today.
+DEPLOYMENT_ENV = "CLAUSE_XRAY_DEPLOYMENT"
+DEPLOYMENTS = ("local", "hosted")
+
+
+def resolve_deployment(value: str | None = None) -> str:
+    """The deployment mode from ``value``, else ``CLAUSE_XRAY_DEPLOYMENT``, else "local".
+
+    Raises ``ValueError`` for anything else: a typo ("hostd") must stop the start, not fall
+    back to "local" and show the wrong privacy promise on a public server.
+    """
+    raw = value if value is not None else os.environ.get(DEPLOYMENT_ENV, "")
+    mode = raw.strip().lower() or "local"
+    if mode not in DEPLOYMENTS:
+        raise ValueError(
+            f"{DEPLOYMENT_ENV}={raw!r} is not a deployment mode; use one of: "
+            + ", ".join(DEPLOYMENTS)
+        )
+    return mode
 
 # 'unsafe-inline' for styles only: Mantine sets CSS variables through inline style
 # attributes and <style> tags. Scripts, fonts, images and requests: this origin only.
@@ -147,13 +174,20 @@ async def _read_upload(request: Request) -> tuple[str, bytes]:
         await form.close()
 
 
-def create_app(classifier: Classifier, static_dir: Path | None = FRONTEND_DIST) -> FastAPI:
+def create_app(
+    classifier: Classifier,
+    static_dir: Path | None = FRONTEND_DIST,
+    deployment: str | None = None,
+) -> FastAPI:
     """Build the app around an already loaded ``classifier``.
 
     ``static_dir``: the built frontend (``frontend/dist``), served at ``/`` when it contains
     an ``index.html``; ``None`` or a missing build gives an API-only app.
-    Raises ``ValueError`` if the topic tables do not match the classifier's labels.
+    ``deployment``: "local" or "hosted" (see :func:`resolve_deployment`; None reads the
+    environment). Raises ``ValueError`` for an unknown deployment mode, or if the topic
+    tables do not match the classifier's labels.
     """
+    deployment = resolve_deployment(deployment)
     topics.check_tables(classifier.labels)
     app = FastAPI(
         title="Clause X-ray",
@@ -213,6 +247,7 @@ def create_app(classifier: Classifier, static_dir: Path | None = FRONTEND_DIST) 
             "loaded": True,
             "device": classifier.device,
             "version": __version__,
+            "deployment": deployment,
             "limits": {"max_characters": MAX_TEXT_CHARS, "max_upload_bytes": MAX_UPLOAD_BYTES},
         }
 
