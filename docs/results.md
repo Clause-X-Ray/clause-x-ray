@@ -8,6 +8,44 @@ What the models in this repo achieve so far, how to read the numbers, and what t
 
 ---
 
+## 4. Topic judge: where the 22 topics do not fit (notebook 05, 2026-12-20)
+
+`notebooks/05_topic_judge.ipynb`, `clause_xray.judge`. gbert must always pick one of the 22 topics, so its confidence cannot tell "between two known topics" from "no topic fits". A second model, Gemini Decision 2 (a classifier with fixed options, closed weights, free tier), gets the 22 topics described in words from the AGB-DE taxonomy **plus an explicit "other" option**. Only public AGB text was sent: AGB-DE test and the collected shops, 3,630 clauses, about an hour on the free tier.
+
+**The judge is reliable enough to take its "other" seriously.** Zero-shot on AGB-DE test, its best of the 22 topics scores about as well as the fine-tuned gbert:
+
+| Model | Accuracy (test) | Macro-F1 (test) |
+|---|---|---|
+| Gemini Decision 2, zero-shot | 85.8% | 82.9% |
+| gbert-base, fine-tuned (seed 43) | 84.6% | 80.0% |
+
+A clause is flagged as uncovered when P(other) > 0.23, the threshold that flags 5.1% of AGB-DE test (39 of 767 clauses, all of which have a topic). These false alarms concentrate in conclusionOfContract (13), withdrawal (6) and personalData (6).
+
+**About a third of the collected clauses fall outside the 22 topics.**
+
+| Set | Flagged at P(other) > 0.23 | Flagged at P(other) > 0.5 |
+|---|---|---|
+| AGB-DE test (767) | 5.1% | 2.5% |
+| Collected shops (2,863) | 31.9% | 24.5% |
+
+**gbert's confidence misses most of the gap.** 542 of the 912 flagged clauses have gbert at 50% confidence or more: it files unfamiliar clauses confidently under a known topic. Where gbert is below 50%, the judge flags 73% of the collected clauses, against 32% on test (only 25 clauses).
+
+**The gap is in services and subscriptions.** Flag rates: car sharing 67%, education 54%, gyms 47%, airlines and rail 45%, travel 44%, SaaS 42%, streaming 41%. Shops selling goods are close to the false-alarm level (8-15%), fashion, furniture and groceries at about 22%. Most sectors have 1-3 shops.
+
+**Candidate new topics, strongest first.**
+
+| Candidate | Flagged (keyword clauses) | Strength of the evidence |
+|---|---|---|
+| Termination and contract term | 64% of 292 | Solid: flagged *Kündigung* / *Laufzeit* headings come from 17 / 12 shops. gbert files 26% of the flagged ones under withdrawal, mixing up cancelling a subscription with the statutory right of withdrawal. |
+| User obligations and acceptable use | 76% of 54 | Few clauses; heading words from single shops. |
+| Availability, maintenance, support | 58% of 95 | Heading words from 2 shops. |
+| Customer account and membership | 44% of 192 | Mostly where gbert chose personalData, a topic the judge itself is weak on. |
+| Platform role and ranking | 38% of 229 | Only 6 points above the 32% collected average. |
+
+**Limits.** The judge is a closed model that may change, and it may have seen AGB-DE (public since 2024) in training, which would flatter its test calibration but cannot create the gap on the collected shops. Themes are keyword matches. Nothing here is a gold label: it says where to read, not what the new topics are. The 912 flagged clauses are saved for reading in `data/merged/judge_flagged_<spec>.csv` (not committed).
+
+---
+
 ## 3. gbert-base on 45 shops outside AGB-DE (notebook 04, 2026-12-20)
 
 `notebooks/04_predict_collected.ipynb`. The fine-tuned gbert-base (seed 43, chosen by validation) predicts topics for 2,863 clauses from 45 public German AGB collected in 2026 (shops not in AGB-DE, and no versions of its test contracts). These clauses have **no gold labels**, so this section measures how sure the model is, not how accurate it is.
@@ -97,12 +135,8 @@ The random split overstates the score by about 3 macro-F1 points; this is why ev
 
 ## Next steps
 
-1. **Check the topic gap before adding labels.** Confidence alone cannot separate "between two known topics" from "no topic fits". Two independent checks:
-   - **Novelty detection (local, CPU).** For each clause, take gbert's vector and measure its distance to the AGB-DE training clauses. Set the threshold on AGB-DE test, where every clause has a topic.
-   - **A judge.** A judge (a decision/classification model or an LLM) scores the 22 topics against an explicit "none of these" option. The topics are described with the AGB-DE taxonomy (topics and subtopics, Appendix A of the paper). First calibrate it on AGB-DE test.
-
-   Clauses both checks flag as uncovered are clustered and named by reading samples.
-2. **If the gap holds, add topics** (termination first). Steps:
+1. **Topic gap: checked with the judge (section 4), it holds.** Still open: novelty detection on gbert's vectors (distance to the AGB-DE training clauses, local, CPU) as an independent second check, so the new topics do not rest on one closed model.
+2. **Add topics** (termination first), after reading the flagged clauses. Steps:
    - Write a short codebook.
    - Label about 30-50 clauses per new topic across several shops.
    - Keep some shops out of training for evaluation.

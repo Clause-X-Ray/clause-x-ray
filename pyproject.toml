@@ -35,6 +35,9 @@ encoder = [
     "torch>=2.4",
     "transformers>=5",
 ]
+judge = [
+    "google-genai>=3.2",
+]
 notebook = [
     "ipykernel>=7.4.0",
     "matplotlib>=3.11.2",
