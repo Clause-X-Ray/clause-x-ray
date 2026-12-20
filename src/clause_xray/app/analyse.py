@@ -40,6 +40,18 @@ MAX_TEXT_CHARS = 200_000
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 ALLOWED_SUFFIXES = (".txt", ".pdf")
 
+# "This does not look like shop AGB": the model was trained on AGB of online shops selling
+# goods (AGB-DE). On other contracts (gyms, streaming, SaaS, courses, travel) it is unsure much
+# more often, so the share of unsure clauses (top-1 below topics.UNSURE_THRESHOLD, the same
+# flag the result view shows) is a cheap out-of-scope signal that needs no second model.
+# Derived offline by scripts/scope_threshold.py from saved gbert-base-seed43 predictions on 45
+# collected AGB the model never trained on, plus the AGB-DE test contracts (numbers in
+# docs/app.md): at >= 20% it flagged 15 of 20 service/subscription AGB, 1 of 23 goods shops
+# (Zalando, 21%) and none of the 17 AGB-DE test contracts (max 8.8%).
+SCOPE_UNSURE_SHARE = 0.20
+# Below this many clauses one or two unsure clauses swing the share too much to say anything.
+SCOPE_MIN_CLAUSES = 10
+
 
 class InputError(Exception):
     """The input cannot be classified; ``message`` is shown to the user as is.
@@ -272,8 +284,9 @@ def analyse(text: str, classifier: Classifier) -> dict[str, Any]:
     Returns a JSON-ready dict: ``clauses`` (document order), ``groups`` (overview order, with
     counts, unsure counts and the first clause of each), ``missing_topics`` (completeness
     list; each with the first unsure clause of that topic, or None),
-    ``topic_labels``, ``unsure_threshold``, ``stats``, ``model`` and ``language_warning``
-    (a German message when the text is probably not German, else None). Raises
+    ``topic_labels``, ``unsure_threshold``, ``stats``, ``model``, ``language_warning``
+    (a German message when the text is probably not German, else None) and ``scope_warning``
+    (see :func:`scope_warning`; ``{"unsure_share": ...}`` or None). Raises
     :class:`InputError` for empty or oversized text or text without clauses.
     """
     t0 = time.perf_counter()
@@ -364,6 +377,9 @@ def analyse(text: str, classifier: Classifier) -> dict[str, Any]:
         # The share is a number about the text, not text from it: safe to log.
         de, en = language_scores(text)
         log.warning("Text is probably not German (German stop words %.2f, English %.2f)", de, en)
+    scope = scope_warning(n_unsure, len(clauses), language_flagged=warning is not None)
+    if scope:
+        log.info("Many unsure clauses (%.0f%%): document probably not shop AGB", 100 * scope["unsure_share"])
     total = time.perf_counter() - t0
     # Counts and timings only: no clause text, no title, no file name.
     log.info(
@@ -386,4 +402,21 @@ def analyse(text: str, classifier: Classifier) -> dict[str, Any]:
         },
         "model": {"name": classifier.name, "device": classifier.device},
         "language_warning": warning,
+        "scope_warning": scope,
     }
+
+
+def scope_warning(n_unsure: int, n_clauses: int, language_flagged: bool = False) -> dict[str, float] | None:
+    """``{"unsure_share": share}`` when the document probably is not shop AGB, else None.
+
+    Fires when at least ``SCOPE_MIN_CLAUSES`` clauses and at least ``SCOPE_UNSURE_SHARE`` of
+    them are unsure. The UI words the message (it shows the share as a percentage). Not raised
+    on top of the language warning: a non-German text is unsure everywhere for another reason,
+    and that warning already says the result is unreliable.
+    """
+    if language_flagged or n_clauses < SCOPE_MIN_CLAUSES:
+        return None
+    share = n_unsure / n_clauses
+    if share < SCOPE_UNSURE_SHARE:
+        return None
+    return {"unsure_share": round(share, 4)}

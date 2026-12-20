@@ -809,3 +809,54 @@ def test_unknown_deployment_is_refused_at_startup(
     monkeypatch.setenv(server.DEPLOYMENT_ENV, "hostd")
     with pytest.raises(ValueError, match="hostd"):
         server.create_app(fake, static_dir=None)
+
+
+# --- "Doesn't look like shop AGB" (scope warning) -----------------------------------------
+
+
+def _german_doc(n_sure: int, n_unsure: int) -> str:
+    """German AGB-like text with n_sure clauses the fake classifies sure, n_unsure unsure."""
+    parts = [
+        f"§ {i + 1} Zahlung\nDie Zahlung erfolgt per Rechnung oder Vorkasse innerhalb von "
+        f"vierzehn Tagen nach Erhalt der Ware, Variante {i}."
+        for i in range(n_sure)
+    ] + [
+        f"§ {n_sure + i + 1} Sonstiges\nFür die Mitgliedschaft im Studio gelten die bei "
+        f"Vertragsschluss vereinbarten Bedingungen und Laufzeiten, Variante {i}."
+        for i in range(n_unsure)
+    ]
+    return "\n\n".join(parts)
+
+
+@pytest.mark.parametrize(
+    ("n_unsure", "n_clauses", "language_flagged", "expected"),
+    [
+        (2, 10, False, {"unsure_share": 0.2}),  # exactly at the threshold: warn
+        (1, 10, False, None),  # below
+        (9, 9, False, None),  # too few clauses to say anything
+        (10, 10, True, None),  # the language warning already says it
+        (0, 0, False, None),
+    ],
+)
+def test_scope_warning_rule(n_unsure, n_clauses, language_flagged, expected):
+    assert analyse_mod.scope_warning(n_unsure, n_clauses, language_flagged) == expected
+
+
+def test_typical_shop_agb_gets_no_scope_warning(fake: FakeClassifier):
+    r = analyse_mod.analyse(_german_doc(n_sure=12, n_unsure=1), fake)
+    assert r["stats"]["clauses"] == 13
+    assert r["scope_warning"] is None
+
+
+def test_many_unsure_clauses_give_a_scope_warning(client: TestClient):
+    r = client.post("/api/classify", json={"text": _german_doc(n_sure=8, n_unsure=4)}).json()
+    assert r["stats"]["clauses"] == 12 and r["stats"]["unsure"] == 4
+    assert r["language_warning"] is None
+    assert r["scope_warning"] == {"unsure_share": round(4 / 12, 4)}
+
+
+def test_scope_threshold_is_stricter_than_agb_de_test_contracts():
+    # docs/app.md: AGB-DE test contracts reach at most 8.8% unsure clauses. A threshold near
+    # that would flag ordinary shop AGB; keep a clear margin.
+    assert analyse_mod.SCOPE_UNSURE_SHARE >= 0.15
+    assert analyse_mod.SCOPE_MIN_CLAUSES >= 5
