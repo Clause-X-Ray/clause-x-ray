@@ -256,21 +256,21 @@ NEW_TOPIC_CRITERIA = {
 
 BOUNDARY_RULES = """\
 Boundary rules (they override the topic names):
-- withdrawal vs termination: the statutory 14-day right of withdrawal (Widerruf, model form, its exclusions and effects) and voluntary return rights for goods -> withdrawal. Ending an ongoing contract by notice, at the end of a term or for good cause -> termination.
-- Cancelling or changing one order or one booking (ticket, car booking, class) -> conclusionOfContract; cancellation fees as the main subject -> payment. Ending the framework contract or membership -> termination.
+- withdrawal vs termination: the statutory 14-day right of withdrawal (Widerruf, model form, its exclusions and effects), no withdrawal right for date-bound services, and voluntary return rights for goods -> withdrawal. Ending an ongoing contract by notice, at the end of a term or for good cause -> termination. One cancellation route for both rights, given equally -> termination for a subscription, else withdrawal.
+- Cancelling or changing one order or one booking (ticket, car booking, class), or the company refusing or cancelling an order -> conclusionOfContract; cancellation fees as the main subject -> payment. Ending the framework contract or membership -> termination.
 - Special termination right after a price or terms change -> termination, unless the clause is mainly the change procedure (notice, amount, objection) -> prices or changes. Tie -> termination.
-- Ending an instalment or financing arrangement -> payment.
-- Contract term at signing: how the contract comes about -> conclusionOfContract; how long it runs and how it ends -> termination.
-- userObligations vs intellectualProperty: protecting the company's content (copying, licence scope, private use only) -> intellectualProperty; rules of behaviour (no recordings in classes, no illegal content) -> userObligations.
-- Truthful registration data, keeping it current, keeping the password secret -> personalData. How to register, account needed to order -> conclusionOfContract.
+- Ending an instalment or financing arrangement -> payment. Fees during a pause, first payment after a trial -> payment, unless the clause also sets the term; trial turning into a paid subscription -> termination.
+- Contract term at signing: how the contract comes about -> conclusionOfContract; how long it runs and how it ends -> termination. That these terms apply to a membership -> applicability.
+- userObligations vs intellectualProperty: protecting the company's content (copying, licence scope, private use only) -> intellectualProperty; rules of behaviour (no recordings in classes, no illegal content) and the customer's warranty that uploaded content does not infringe third-party rights -> userObligations.
+- Truthful registration data, keeping it current, keeping the password secret -> personalData. How to register, account needed to order -> conclusionOfContract. Closing or deleting the account, inactive accounts deleted -> termination. Membership not transferable -> userObligations. Minimum age -> age. Quantity limits, no resale of orders -> conclusionOfContract.
 - Who pays for damage, indemnities, contractual penalties, force majeure -> liability. The rule itself or the measure against breaking it -> userObligations.
 - Blocking access while the contract continues -> userObligations; ending the contract because of a breach -> termination.
 - The company's own commitment to an external code or seal -> codeOfConduct. External dispute bodies, EU ODR platform -> arbitration.
 - Availability of the service, maintenance interruptions, no guarantee of uninterrupted use, uptime levels such as "99%" -> liability. Support, required devices or browsers -> description.
 - Who the contract partner is, marketplace role, "we only mediate" -> conclusionOfContract.
-- Vouchers, loyalty, referral and prize programmes -> payment; money-back guarantee -> warranty.
-- Written-form clauses -> changes. Assignment, subcontractors, entire agreement -> conclusionOfContract. Newsletters and advertising -> personalData.
-- other: ranking and recommender transparency statements, notice channels, imprint lines, preambles, accessibility or gender-language notes, country annexes without a topic of their own.
+- Vouchers, loyalty, referral and prize programmes, payment services (e-money, escrow) -> payment, except ending a loyalty or bonus programme membership as the main subject -> termination; money-back guarantee -> warranty.
+- Written-form clauses -> changes. Assignment, subcontractors, entire agreement -> conclusionOfContract. Newsletters and advertising -> personalData. Customer service contact for complaints about goods -> warranty.
+- other: ranking and recommender transparency statements, notice channels, other customer service contact, imprint lines, preambles, accessibility or gender-language notes, country annexes without a topic of their own.
 """
 
 SYSTEM_INSTRUCTION_HEAD = (
