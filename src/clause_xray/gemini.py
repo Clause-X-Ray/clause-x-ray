@@ -9,7 +9,8 @@ resume later without paying twice. What they share lives here:
 - ``call_with_retry``: the retry policy (which HTTP statuses are retried, Retry-After hints,
   which errors stop the run because every later request would fail the same way);
 - ``run_resumable``: the append-one-row-at-a-time loop with ``input_hash`` resume, the
-  ``--retry-errors`` rewrite, the consecutive-error stop and the progress log;
+  ``--retry-errors`` rewrite, the consecutive-error stop, the clean stop at the daily request
+  budget and the progress log;
 - ``load_merged``: the merged dataset with ``input_text`` (title + newline + text), the text gbert sees.
 
 What each caller asks and how it reads the answer stays in its own module.
@@ -180,10 +181,30 @@ def _retry_after(exc: Exception) -> float | None:
     return min(float(match.group(1)), MAX_RETRY_AFTER) if match else None
 
 
+class DailyQuotaExhausted(Exception):
+    """The API says the per-day request quota is used up. Retrying within minutes cannot help, so
+    ``run_resumable`` stops the run cleanly (no error row for the clause) when it sees this."""
+
+
+# Google's 429 body names the violated quota, e.g. quotaId "GenerateRequestsPerDayPerProjectPerModel-FreeTier"
+# or a quotaMetric "..._requests_per_day". Per-minute quotas ("PerMinute") do not match.
+_PER_DAY = re.compile(r"per[_ -]?day", re.IGNORECASE)
+
+
+def _is_daily_quota(exc: Exception) -> bool:
+    """True for a 429 whose error details or message name a per-day quota."""
+    if _status(exc) != 429:
+        return False
+    blob = json.dumps(getattr(exc, "details", None), default=str) + " " + str(getattr(exc, "message", "") or exc)
+    return bool(_PER_DAY.search(blob))
+
+
 def call_with_retry(request: Callable[[], object], retries: int = 6, sleep=time.sleep, what: str = "request"):
     """Run ``request()`` with the shared retry policy. Returns ``(response, None)`` on success or
     ``(None, error_dict)`` when the clause has to be recorded as failed.
 
+    - 429 naming a per-day quota: raises ``DailyQuotaExhausted`` at once (a retry within minutes
+      would fail the same way; ``run_resumable`` turns it into a clean stop).
     - 408, 429, 5xx (except 501) and network errors: retried with exponential backoff, or
       after the server's Retry-After hint; returned as an error once the retries are used up.
     - 400 (validation or safety block): not retried, returned as an error, so one bad clause
@@ -199,6 +220,8 @@ def call_with_retry(request: Callable[[], object], retries: int = 6, sleep=time.
             status = _status(exc)
             if status == 400:
                 return None, {"error": f"400: {getattr(exc, 'message', exc)}"[:300], "tokens": 0}
+            if _is_daily_quota(exc):
+                raise DailyQuotaExhausted(f"{what}: per-day quota used up ({str(exc)[:200]})") from exc
             if status not in RETRY_STATUSES and not (status is None and _is_network_error(exc)):
                 raise
             if attempt == retries:
@@ -281,8 +304,15 @@ def run_resumable(
     one request. A saved answer is reused while its clause text is unchanged (``input_hash``);
     answers saved before that column existed are always reused. ``limit`` asks at most that many
     new clauses (a pilot). ``max_consecutive_errors`` failed clauses in a row stop the run with
-    RuntimeError (something is wrong for every request, e.g. the daily quota is used up); the
-    answers so far stay saved. ``retry_errors`` drops saved failed rows first so they are asked again.
+    RuntimeError (something is wrong for every request, e.g. a bad network); the answers so far
+    stay saved. ``retry_errors`` drops saved failed rows first so they are asked again.
+
+    Daily limit: a run sends at most ``rpd`` requests (one per clause; retries inside
+    ``call_with_retry`` are not counted, rejected requests do not use the daily quota). When the
+    API answers with a per-day 429 (``DailyQuotaExhausted``) the run stops at once. Both are a
+    clean stop, not an error: an INFO/WARNING line says to run the same command again tomorrow,
+    the saved rows stay as they are, and clauses not yet sent get no row (so no error row and no
+    need for ``--retry-errors``). The returned frame then has ``attrs["stopped_for_the_day"]``.
 
     Returns the saved rows of the clauses in ``frame``, in ``frame`` order (``error`` set on rows
     that failed). Clauses still missing are left out.
@@ -305,9 +335,14 @@ def run_resumable(
         "%s %s: %d clauses, %d already %s, %d to do (model %s, spec %s, file %s)",
         what, name, len(frame), len(frame) - len(missing), done_verb, len(todo), model, spec, path.name,
     )
-    if rpd is not None and len(todo) > rpd:
-        log.warning("%d requests exceed the free tier's %d per day: the run will stop with 429s; "
-                    "run it again the next day to continue", len(todo), rpd)
+    over_budget = rpd is not None and len(todo) > rpd
+    if over_budget:
+        # Counted per run: the API's own day window is unknown to us (it resets at midnight
+        # Pacific time), so this run simply sends no more than one day's budget.
+        log.info("%d clauses to do exceed the %d requests per day: this run sends %d and stops; "
+                 "run the same command again tomorrow to continue", len(todo), rpd, rpd)
+        todo = todo.head(rpd)
+    stopped_for_the_day = False
 
     if len(todo):
         client = client_factory()
@@ -326,7 +361,15 @@ def run_resumable(
                 writer.writeheader()
             for n, (clause_id, text) in enumerate(zip(todo["id"].astype(str), todo["input_text"]), start=1):
                 waited += pacer.wait(text)
-                out = ask(client, text)
+                try:
+                    out = ask(client, text)
+                except DailyQuotaExhausted as exc:
+                    # Not an error row: the clause was not answered and is simply asked next time.
+                    log.warning("daily request budget reached after %d requests (the API reports the per-day "
+                                "quota as used up: %s); run the same command again tomorrow. %d answers of "
+                                "this run are saved in %s", n - 1, str(exc)[:160], n - 1 - errors, path.name)
+                    stopped_for_the_day = True
+                    break
                 pacer.record(text, out["tokens"])
                 tokens_total += out["tokens"]
                 row = {"id": clause_id, "tokens": out["tokens"], "model": model, "spec": spec, "input_hash": hashes[clause_id]}
@@ -355,11 +398,17 @@ def run_resumable(
                         n, len(todo), done_verb, 100 * n / len(todo), elapsed, elapsed / n * (len(todo) - n),
                         tokens_total, tokens_total / n, errors, waited,
                     )
+        if over_budget and not stopped_for_the_day:
+            log.warning("daily request budget reached after %d requests; run the same command again tomorrow "
+                        "(answers so far are saved in %s)", len(todo), path.name)
+            stopped_for_the_day = True
 
     saved = read_results(path, columns)
     saved = saved[current_rows(saved, hashes)].drop_duplicates("id", keep="last")
     order = frame[["id"]].astype({"id": str})
-    return order.merge(saved, on="id", how="inner")
+    result = order.merge(saved, on="id", how="inner")
+    result.attrs["stopped_for_the_day"] = stopped_for_the_day
+    return result
 
 
 # --- data -----------------------------------------------------------------------------------------

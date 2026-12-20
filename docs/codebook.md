@@ -311,16 +311,19 @@ Hits are matches of the labeller's keyword rules (`labeller.KEYWORD_PATTERNS`, 2
 | Shop | Keyword candidate | LLM topic | Label | `source` | In training |
 |---|---|---|---|---|---|
 | training | new topic X | X | X | `agree` | yes |
-| training | new topic X | anything else | the LLM topic | `disagree` | **no** (kept in the file) |
+| training | new topic X | an existing topic, confidence "high" | the LLM topic | `disagree` | yes (hard negative) |
+| training | new topic X | the other new topic, `other`, or an existing topic with medium/low confidence | the LLM topic | `disagree` | **no** (kept in the file) |
 | training | merged group | a new topic | the LLM topic | `llm_only` | yes |
 | training | merged group | an existing topic | the LLM topic | `llm_negative` | yes (hard negative) |
 | training | merged group | `other` | `other` | `llm_negative` | no (no "other" class yet) |
 | training | any | any, confidence "low" | the LLM topic | as above | no |
 | test | any | any | the LLM topic | `llm_test` | never |
 
-Why: where keyword and LLM agree, the label rests on two independent signals. An LLM-only new-topic label on a merged-group hit is what the boundary rules predict (e.g. closing the account to end the contract → termination), so it trains too. A disagreement on a keyword candidate is often a known false hit of the keywords (a price-change clause mentioning the notice period), but it can also be an LLM error; leaving it out costs a few examples and keeps doubtful labels out of training. `keyword_agrees` is kept as a column for the test shops too, so notebook 06 can show how often both signals match there.
+**Per-shop cap.** Of the rows the table lets into training, at most 5 per shop and topic stay in (`labeller.TRAINING_CAP`), for the new topics and the hard negatives alike, so a few shops with long, repetitive terms do not dominate a topic. Kept first: confidence "high" before "medium", then a fixed order (sha1 of the clause id with a fixed salt, no random generator), so the same answers always give the same training set. Rows dropped by the cap get `in_training` false and `training_note` "cap"; `training_note` also names the other reasons a row is out ("test shop", "other", "low confidence", "disagree"). `in_training` is the final word.
 
-**Caveat.** The test labels come from the same LLM. Test scores measure agreement with this labeller, not with human experts, and are reported with that note.
+Why: where keyword and LLM agree, the label rests on two independent signals. An LLM-only new-topic label on a merged-group hit is what the boundary rules predict (e.g. closing the account to end the contract → termination), so it trains too. A disagreement on a keyword candidate is mostly a known false hit of the keywords (a price-change clause mentioning the notice period, a copyright clause saying "untersagt"). When the LLM is highly confident that such a clause belongs to an existing topic, it trains as a hard negative: these are exactly the confusers the new head must learn (user's decision, 2026-12-20). The other disagreements (towards the other new topic, `other`, or with medium/low confidence) can be LLM errors as well; leaving them out costs a few examples and keeps doubtful labels out of training. `keyword_agrees` is kept as a column for the test shops too, so notebook 06 can show how often both signals match there.
+
+**Caveat.** The test labels come from the same LLM. Test scores measure agreement with this labeller, not with human experts, and are reported with that note. The rules of this codebook were partly written from reading test-shop clauses, so agreement on the test shops may be slightly optimistic.
 
 ---
 
@@ -348,6 +351,8 @@ Decided (user, 2026-12-20):
 5. Labelling is fully automated, test shops included: keyword rules + `gemini-3.1-flash-lite`, no human review, no second judge run. See [Automated labelling](#automated-labelling). (Replaces the earlier plan to label by reading in a notebook.)
 6. The hard negatives come from the merged candidates (account, availability, booking, platform role) only: 219 keyword hits in the training shops.
 7. Ten test shops, see [Test shops](#test-shops).
-8. Combine rule: agreements and LLM-only new-topic labels and the hard negatives' LLM labels train; disagreements, `other` and low-confidence answers do not.
+8. Combine rule: agreements and LLM-only new-topic labels and the hard negatives' LLM labels train; `other` and low-confidence answers do not.
+9. Confident disagreements count as negatives: a keyword candidate of new topic X that the LLM gives, with confidence "high", to one of the 22 existing topics trains as a hard negative with that topic. Other disagreements stay out of training.
+10. At most 5 training rows per shop and topic (see [Automated labelling](#automated-labelling)). The cap on positives was planned before; applying it to the hard negatives too is an implementation choice of 2026-12-20, open to change.
 
 Still open: none.

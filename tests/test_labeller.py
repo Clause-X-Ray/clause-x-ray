@@ -284,6 +284,69 @@ def test_rate_limits_are_retried_with_the_server_hint():
     assert out["topic"] == "payment" and slept == [5.0]
 
 
+def quota_error(quota_id):
+    """A 429 shaped like Google's: the violated quota is named in the error details."""
+    err = RuntimeError("429 RESOURCE_EXHAUSTED")
+    err.code = 429
+    err.details = {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", "details": [
+        {"@type": "type.googleapis.com/google.rpc.QuotaFailure", "violations": [{"quotaId": quota_id}]},
+        {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "20s"}]}}
+    err.response = type("R", (), {"headers": {}})()
+    return err
+
+
+class QuotaAfter(FakeModels):
+    """Answers ``ok`` requests, then raises the given 429 on every request."""
+
+    def __init__(self, ok, quota_id):
+        super().__init__()
+        self.ok, self.quota_id = ok, quota_id
+
+    def generate_content(self, model, contents, config):
+        if len(self.calls) >= self.ok:
+            self.calls.append(contents)
+            raise quota_error(self.quota_id)
+        return super().generate_content(model, contents, config)
+
+
+def test_run_stops_cleanly_at_the_daily_request_budget(tmp_path, caplog):
+    texts = [f"zahlung {i}" for i in range(5)]
+    client = FakeClient()
+    with caplog.at_level("INFO", logger="clause_xray.gemini"):
+        out = L.label_clauses(frame(texts), tmp_path, client=client, rpd=2, **FAST)
+    assert len(client.models.calls) == 2 and len(out) == 2 and out["error"].isna().all()
+    assert out.attrs["stopped_for_the_day"]
+    assert "daily request budget reached after 2 requests; run the same command again tomorrow" in caplog.text
+    saved = pd.read_csv(L.answers_path(tmp_path))
+    assert len(saved) == 2 and saved["error"].isna().all()  # unsent clauses get no (error) row
+    # next day: the same command continues where it stopped
+    nxt = L.label_clauses(frame(texts), tmp_path, client=client, rpd=2, **FAST)
+    assert len(client.models.calls) == 4 and len(nxt) == 4
+    last = L.label_clauses(frame(texts), tmp_path, client=client, rpd=2, **FAST)
+    assert len(last) == 5 and not last.attrs["stopped_for_the_day"]
+
+
+def test_a_per_day_429_stops_at_once_without_retries_or_error_rows(tmp_path, caplog):
+    texts = [f"zahlung {i}" for i in range(5)]
+    client = FakeClient()
+    client.models = QuotaAfter(ok=2, quota_id="GenerateRequestsPerDayPerProjectPerModel-FreeTier")
+    slept = []
+    with caplog.at_level("WARNING", logger="clause_xray.gemini"):
+        out = L.label_clauses(frame(texts), tmp_path, client=client, sleep=slept.append, **FAST)
+    assert len(client.models.calls) == 3 and slept == []  # the third request failed once, no retries
+    assert len(out) == 2 and out["error"].isna().all() and out.attrs["stopped_for_the_day"]
+    assert "daily request budget reached after 2 requests" in caplog.text and "tomorrow" in caplog.text
+    assert len(pd.read_csv(L.answers_path(tmp_path))) == 2
+
+
+def test_a_per_minute_429_is_still_retried():
+    client = FakeClient()
+    client.models = QuotaAfter(ok=0, quota_id="GenerateRequestsPerMinutePerProjectPerModel-FreeTier")
+    slept = []
+    out = L.label_one(client, "zahlung", retries=2, sleep=slept.append)
+    assert out["error"].startswith("429") and slept == [20.0, 20.0]  # retried with the server's delay
+
+
 def test_nothing_to_do_needs_no_client(tmp_path):
     out = L.label_clauses(frame([]), tmp_path, client=None)
     assert out.empty
@@ -308,6 +371,8 @@ def combined():
     sel = selection([
         ("agree", "a.de", "train", "termination", "new-topic candidate"),
         ("disagree", "a.de", "train", "termination", "new-topic candidate"),
+        ("dis-medium", "a.de", "train", "termination", "new-topic candidate"),
+        ("dis-other", "a.de", "train", "userObligations", "new-topic candidate"),
         ("cross", "a.de", "train", "userObligations", "new-topic candidate"),
         ("llmonly", "a.de", "train", "account", "hard negative"),
         ("negative", "b.de", "train", "availability", "hard negative"),
@@ -321,7 +386,9 @@ def combined():
     ans = answers([
         ("agree", "termination", "high", None),
         ("disagree", "prices", "high", None),
-        ("cross", "termination", "medium", None),
+        ("dis-medium", "prices", "medium", None),
+        ("dis-other", "other", "high", None),
+        ("cross", "termination", "high", None),
         ("llmonly", "termination", "high", None),
         ("negative", "liability", "high", None),
         ("other", "other", "high", None),
@@ -335,22 +402,89 @@ def combined():
 
 def test_combine_rule_for_each_source():
     out = combined()
-    expect = {  # id: (topic, source, in_training, keyword_agrees)
-        "agree": ("termination", "agree", True, True),
-        "disagree": ("prices", "disagree", False, False),
-        "cross": ("termination", "disagree", False, False),
-        "llmonly": ("termination", "llm_only", True, False),
-        "negative": ("liability", "llm_negative", True, True),
-        "other": ("other", "llm_negative", False, True),
-        "low": ("termination", "agree", False, True),
-        "test-new": ("userObligations", "llm_test", False, False),
-        "test-kw": ("withdrawal", "llm_test", False, False),
+    expect = {  # id: (topic, source, in_training, keyword_agrees, training_note)
+        "agree": ("termination", "agree", True, True, "trained"),
+        # confident disagreement towards an existing topic: a hard negative (user's decision 2026-12-20)
+        "disagree": ("prices", "disagree", True, False, "trained"),
+        "dis-medium": ("prices", "disagree", False, False, "disagree"),
+        "dis-other": ("other", "disagree", False, False, "other"),
+        "cross": ("termination", "disagree", False, False, "disagree"),  # the other new topic: never
+        "llmonly": ("termination", "llm_only", True, False, "trained"),
+        "negative": ("liability", "llm_negative", True, True, "trained"),
+        "other": ("other", "llm_negative", False, True, "other"),
+        "low": ("termination", "agree", False, True, "low confidence"),
+        "test-new": ("userObligations", "llm_test", False, False, "test shop"),
+        "test-kw": ("withdrawal", "llm_test", False, False, "test shop"),
     }
     assert set(out.index) == set(expect)  # failed and unanswered clauses get no label
-    for cid, (topic, source, training, agrees) in expect.items():
+    for cid, (topic, source, training, agrees, note) in expect.items():
         row = out.loc[cid]
-        assert (row["topic"], row["source"], bool(row["in_training"]), bool(row["keyword_agrees"])) == (topic, source, training, agrees), cid
-    assert set(out["source"]) <= set(L.SOURCES)
+        got = (row["topic"], row["source"], bool(row["in_training"]), bool(row["keyword_agrees"]), row["training_note"])
+        assert got == (topic, source, training, agrees, note), cid
+    assert set(out["source"]) <= set(L.SOURCES) and set(out["training_note"]) <= set(L.TRAINING_NOTES)
+    assert (out["in_training"] == (out["training_note"] == "trained")).all()
+
+
+def cap_case(n_high=6, n_medium=2, n_negative=7):
+    """One shop with ``n_high`` + ``n_medium`` agreed termination clauses and ``n_negative`` account
+    hits the LLM calls personalData, plus a second shop with 3 agreed termination clauses."""
+    sel_rows, ans_rows = [], []
+    for i in range(n_high + n_medium):
+        sel_rows.append((f"a-t{i}", "a.de", "train", "termination", "new-topic candidate"))
+        ans_rows.append((f"a-t{i}", "termination", "high" if i < n_high else "medium", None))
+    for i in range(n_negative):
+        sel_rows.append((f"a-n{i}", "a.de", "train", "account", "hard negative"))
+        ans_rows.append((f"a-n{i}", "personalData", "high", None))
+    for i in range(3):
+        sel_rows.append((f"b-t{i}", "b.de", "train", "termination", "new-topic candidate"))
+        ans_rows.append((f"b-t{i}", "termination", "medium", None))
+    return selection(sel_rows), answers(ans_rows)
+
+
+def test_cap_keeps_five_per_shop_and_topic_high_confidence_first():
+    sel, ans = cap_case()
+    out = L.combine(sel, ans).set_index("id")
+    trained = out[out["in_training"]]
+    per = trained.groupby(["site", "topic"]).size().to_dict()
+    assert per == {("a.de", "termination"): L.TRAINING_CAP, ("a.de", "personalData"): L.TRAINING_CAP,
+                   ("b.de", "termination"): 3}
+    # the 5 kept termination rows of a.de are all "high"; both "medium" ones fall to the cap
+    assert set(trained.loc[trained.index.str.startswith("a-t"), "confidence"]) == {"high"}
+    assert out.loc[["a-t6", "a-t7"], "training_note"].eq("cap").all()
+    capped = out[out["training_note"] == "cap"]
+    assert len(capped) == 3 + 2 and not capped["in_training"].any()
+
+
+def test_cap_is_reproducible_whatever_the_row_order():
+    sel, ans = cap_case()
+    first = L.combine(sel, ans)
+    shuffled = L.combine(sel.sample(frac=1, random_state=1), ans.sample(frac=1, random_state=2))
+    kept = lambda df: sorted(df.loc[df["in_training"], "id"])
+    assert kept(first) == kept(shuffled)
+    assert first.equals(shuffled)  # same rows, same order (sorted by split, site, id)
+
+
+def test_cap_never_touches_test_shops():
+    sel = selection([(f"t{i}", "joyn.de", "test", "termination", "test") for i in range(8)])
+    ans = answers([(f"t{i}", "termination", "high", None) for i in range(8)])
+    out = L.combine(sel, ans)
+    assert set(out["training_note"]) == {"test shop"} and not out["in_training"].any()
+
+
+def test_stale_answers_are_dropped_with_a_warning(caplog):
+    sel = selection([("x", "a.de", "train", "termination", "new-topic candidate"),
+                     ("y", "a.de", "train", "termination", "new-topic candidate"),
+                     ("z", "a.de", "train", "termination", "new-topic candidate")])
+    ans = answers([("x", "termination", "high", None), ("y", "termination", "high", None),
+                   ("z", "termination", "high", None)])
+    current = L.input_hash("Kündigungsfrist ein Monat")
+    ans["input_hash"] = [current, L.input_hash("an older text of the clause"), None]  # None: written before hashes
+    with caplog.at_level("WARNING", logger="clause_xray.labeller"):
+        out = L.combine(sel, ans)
+    assert sorted(out["id"]) == ["x", "z"]
+    msg = " ".join(r.getMessage() for r in caplog.records)
+    assert "1 saved answers are for an older clause text" in msg and "y" in msg and "label" in msg
+    assert "Kündigungsfrist" not in msg and "older text" not in msg  # ids only, never clause text
 
 
 def test_new_topics_file_has_no_text_and_no_reasons(tmp_path):
@@ -377,6 +511,7 @@ def test_summary_tables_count_every_label():
     out = combined().reset_index()
     tables = L.summary_tables(out)
     assert tables["topic x split"].to_numpy().sum() == len(out)
+    assert tables["source x training note"].to_numpy().sum() == len(out)
     assert tables["training labels"]["Clauses (training)"].sum() == int(out["in_training"].sum())
 
 
@@ -416,3 +551,36 @@ def test_cli_label_and_combine_end_to_end(tmp_path, monkeypatch):
     assert out.loc["a1", "source"] == "agree" and out.loc["t2", "source"] == "llm_test"
     assert out.loc["a4", "source"] == "llm_negative" and bool(out.loc["a4", "in_training"])
     assert "MwSt" not in labels.read_text(encoding="utf-8")
+
+
+def test_cli_label_combine_refuses_to_overwrite_with_a_subset(tmp_path, monkeypatch):
+    from clause_xray import cli
+
+    merged, split = tmp_path / "clauses.csv", tmp_path / "split.csv"
+    toy_clauses().drop(columns="input_text").to_csv(merged, index=False)
+    toy_split().to_csv(split, index=False)
+    default = tmp_path / "default_new_topics.csv"
+    monkeypatch.setattr(L, "NEW_TOPICS_CSV", default)
+    monkeypatch.setattr(L, "make_client", lambda: FakeClient())
+    common = ["--merged", str(merged), "--split-file", str(split), "--out", str(tmp_path)]
+    assert cli.main(["--no-log-file", "-q", "label", *common]) == 0
+    assert cli.main(["--no-log-file", "-q", "label-combine", *common, "--set", "train"]) == 2
+    assert not default.exists()  # nothing written
+    sub = tmp_path / "train_only.csv"
+    assert cli.main(["--no-log-file", "-q", "label-combine", *common, "--set", "train", "--labels-out", str(sub)]) == 0
+    assert set(pd.read_csv(sub)["split"]) == {"train"}
+    assert cli.main(["--no-log-file", "-q", "label-combine", *common]) == 0
+    assert set(pd.read_csv(default)["split"]) == {"train", "test"}
+
+
+def test_cli_label_exits_0_when_stopped_for_the_day(tmp_path, monkeypatch):
+    from clause_xray import cli
+
+    merged, split = tmp_path / "clauses.csv", tmp_path / "split.csv"
+    toy_clauses().drop(columns="input_text").to_csv(merged, index=False)
+    toy_split().to_csv(split, index=False)
+    monkeypatch.setattr(L, "make_client", lambda: FakeClient())
+    common = ["--merged", str(merged), "--split-file", str(split), "--out", str(tmp_path)]
+    assert cli.main(["--no-log-file", "-q", "label", *common, "--rpd", "2"]) == 0
+    saved = pd.read_csv(next(tmp_path.glob("labels_llm_*.csv")))
+    assert len(saved) == 2 and saved["error"].isna().all()

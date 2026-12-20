@@ -20,6 +20,14 @@ Newest entries on top. Copy the template below for each new entry.
 
 <!-- Entries go below this line -->
 
+### 2026-12-20: Labeller review: daily quota as errors, subset overwrite, stale answers, cap only in the notebook
+
+- **Area:** API | data
+- **Symptom:** a review of the (not yet run) labeller found: (1) at the free tier's daily limit every request would have been retried 6 times and saved as an error row, until 5 in a row stopped the run with a RuntimeError; (2) `label-combine --set train` would have overwritten the full `data/labels/new_topics.csv` with the training shops only; (3) `label-combine` turned saved answers into labels even when the clause text behind the id had changed; (4) the 5-per-shop cap existed only as a `.clip` in notebook 06, while `in_training` was true for every eligible row; (5) the prompt sent all loyalty programmes to payment, against the codebook's termination exception, and missed a few other codebook rules.
+- **Cause:** the daily limit was only a warning before the run; a per-day 429 looked like any other 429. `label-combine` reused the selection's `--set` for the default output path. The `input_hash` check lived only in the `label` loop. The cap was planned for training but never written into the label file. The prompt was condensed from the codebook by hand.
+- **Fix:** `gemini.run_resumable` sends at most `rpd` requests per run and stops cleanly; a 429 naming a per-day quota raises `DailyQuotaExhausted` and stops at once, with no error row for unsent clauses. `label-combine` refuses `--set train|test` without `--labels-out`, and drops stale answers with a warning (`labeller.drop_stale_answers`). `labeller.apply_cap` applies `TRAINING_CAP` per shop and topic (high confidence first, then a fixed hash order) and marks dropped rows with `training_note` "cap". Missing codebook rules added to `BOUNDARY_RULES`. Tests for each.
+- **Lesson:** a limit that is only described (in a plan, a notebook or a warning) is not enforced; put it in the code that writes the result, and test the stop path as carefully as the happy path.
+
 ### 2026-12-20: Labeller selection: two `split` columns, and missing titles as NaN
 
 - **Area:** data

@@ -19,15 +19,19 @@ with no human review and no second run of the Decision 2 judge:
    gitignored ``data/merged/``.
 4. **Combine** (``combine``): keyword and LLM are merged into ``data/labels/new_topics.csv``
    (committed: ids, shops and topics, no clause text and no reasons). The rule for what enters
-   training is written next to ``combine`` and in the codebook ("Automated labelling").
+   training, including the per-shop cap (``TRAINING_CAP``), is written next to ``combine`` and in
+   the codebook ("Automated labelling").
 
 Why both: the keywords alone have many false hits (price-change clauses that mention
 "Kündigungsfrist", copyright clauses that say "untersagt"); the LLM alone has no second opinion.
-Where they agree the label is safe to train on; where they disagree the clause is kept in the file
-but left out of training.
+Where they agree the label is safe to train on. Where they disagree the clause is kept in the
+file; it trains only when the LLM is highly confident that it belongs to one of the 22 existing
+topics (a keyword false hit, used as a hard negative), otherwise it stays out of training.
 
 Caveat for every result: the test labels come from the same LLM. Test scores therefore measure
-agreement with this labeller, not with human experts.
+agreement with this labeller, not with human experts. The codebook rules in the prompt were also
+partly written from reading test-shop clauses, so agreement on the test shops may be slightly
+optimistic.
 
 Data sent: only public clause texts of the collected shops (their published AGB). Free-tier inputs
 may be used by Google to improve its products, so never send user documents through this module.
@@ -45,7 +49,13 @@ from pathlib import Path
 import pandas as pd
 
 from clause_xray.data import REPO_ROOT
-from clause_xray.gemini import call_with_retry, make_client, run_resumable
+from clause_xray.gemini import (
+    call_with_retry,
+    current_rows,
+    input_hash,
+    make_client,
+    run_resumable,
+)
 from clause_xray.judge import TOPIC_CRITERIA
 
 log = logging.getLogger(__name__)
@@ -200,9 +210,9 @@ def select_clauses(clauses: pd.DataFrame, split: pd.DataFrame, which: str = "all
     """What gets labelled, from the merged set (``clauses`` with ``input_text``, see ``gemini.load_merged``).
 
     - test shops: every clause (they are labelled fully, group ``test``);
-    - training shops: every keyword candidate of a new topic (group ``new-topic candidate``, no
-      per-shop cap here: the 5-per-shop cap belongs to training) and every merged-candidate hit
-      (group ``hard negative``). Clauses with no keyword hit are not labelled.
+    - training shops: every keyword candidate of a new topic (group ``new-topic candidate``; no
+      per-shop cap here, ``combine`` applies ``TRAINING_CAP`` per shop and topic) and every
+      merged-candidate hit (group ``hard negative``). Clauses with no keyword hit are not labelled.
 
     Returns ``id``, ``site``, ``split``, ``keyword`` (candidate group or None), ``group`` and
     ``input_text``; test shops first, then by site and id, so a pilot with ``--limit`` is stable.
@@ -256,21 +266,21 @@ NEW_TOPIC_CRITERIA = {
 
 BOUNDARY_RULES = """\
 Boundary rules (they override the topic names):
-- withdrawal vs termination: the statutory 14-day right of withdrawal (Widerruf, model form, its exclusions and effects) and voluntary return rights for goods -> withdrawal. Ending an ongoing contract by notice, at the end of a term or for good cause -> termination.
-- Cancelling or changing one order or one booking (ticket, car booking, class) -> conclusionOfContract; cancellation fees as the main subject -> payment. Ending the framework contract or membership -> termination.
+- withdrawal vs termination: the statutory 14-day right of withdrawal (Widerruf, model form, its exclusions and effects), no withdrawal right for date-bound services, and voluntary return rights for goods -> withdrawal. Ending an ongoing contract by notice, at the end of a term or for good cause -> termination. One cancellation route for both rights, given equally -> termination for a subscription, else withdrawal.
+- Cancelling or changing one order or one booking (ticket, car booking, class), or the company refusing or cancelling an order -> conclusionOfContract; cancellation fees as the main subject -> payment. Ending the framework contract or membership -> termination.
 - Special termination right after a price or terms change -> termination, unless the clause is mainly the change procedure (notice, amount, objection) -> prices or changes. Tie -> termination.
-- Ending an instalment or financing arrangement -> payment.
-- Contract term at signing: how the contract comes about -> conclusionOfContract; how long it runs and how it ends -> termination.
-- userObligations vs intellectualProperty: protecting the company's content (copying, licence scope, private use only) -> intellectualProperty; rules of behaviour (no recordings in classes, no illegal content) -> userObligations.
-- Truthful registration data, keeping it current, keeping the password secret -> personalData. How to register, account needed to order -> conclusionOfContract.
+- Ending an instalment or financing arrangement -> payment. Fees during a pause, first payment after a trial -> payment, unless the clause also sets the term; trial turning into a paid subscription -> termination.
+- Contract term at signing: how the contract comes about -> conclusionOfContract; how long it runs and how it ends -> termination. That these terms apply to a membership -> applicability.
+- userObligations vs intellectualProperty: protecting the company's content (copying, licence scope, private use only) -> intellectualProperty; rules of behaviour (no recordings in classes, no illegal content) and the customer's warranty that uploaded content does not infringe third-party rights -> userObligations.
+- Truthful registration data, keeping it current, keeping the password secret -> personalData. How to register, account needed to order -> conclusionOfContract. Closing or deleting the account, inactive accounts deleted -> termination. Membership not transferable -> userObligations. Minimum age -> age. Quantity limits, no resale of orders -> conclusionOfContract.
 - Who pays for damage, indemnities, contractual penalties, force majeure -> liability. The rule itself or the measure against breaking it -> userObligations.
 - Blocking access while the contract continues -> userObligations; ending the contract because of a breach -> termination.
 - The company's own commitment to an external code or seal -> codeOfConduct. External dispute bodies, EU ODR platform -> arbitration.
 - Availability of the service, maintenance interruptions, no guarantee of uninterrupted use, uptime levels such as "99%" -> liability. Support, required devices or browsers -> description.
 - Who the contract partner is, marketplace role, "we only mediate" -> conclusionOfContract.
-- Vouchers, loyalty, referral and prize programmes -> payment; money-back guarantee -> warranty.
-- Written-form clauses -> changes. Assignment, subcontractors, entire agreement -> conclusionOfContract. Newsletters and advertising -> personalData.
-- other: ranking and recommender transparency statements, notice channels, imprint lines, preambles, accessibility or gender-language notes, country annexes without a topic of their own.
+- Vouchers, loyalty, referral and prize programmes, payment services (e-money, escrow) -> payment, except ending a loyalty or bonus programme membership as the main subject -> termination; money-back guarantee -> warranty.
+- Written-form clauses -> changes. Assignment, subcontractors, entire agreement -> conclusionOfContract. Newsletters and advertising -> personalData. Customer service contact for complaints about goods -> warranty.
+- other: ranking and recommender transparency statements, notice channels, other customer service contact, imprint lines, preambles, accessibility or gender-language notes, country annexes without a topic of their own.
 """
 
 SYSTEM_INSTRUCTION_HEAD = (
@@ -454,7 +464,26 @@ def read_answers(out_dir: Path, model: str = MODEL) -> pd.DataFrame:
 # --- combine --------------------------------------------------------------------------------------
 
 SOURCES = ("agree", "llm_only", "disagree", "llm_negative", "llm_test")
-LABEL_COLUMNS = ["id", "site", "split", "topic", "source", "in_training", "keyword", "keyword_agrees", "confidence", "model", "spec"]
+LABEL_COLUMNS = ["id", "site", "split", "topic", "source", "in_training", "training_note", "keyword", "keyword_agrees",
+                 "confidence", "model", "spec"]
+EXISTING_TOPICS = tuple(TOPIC_CRITERIA)  # the 22 AGB-DE topics
+
+# Why a row is in or out of training (column ``training_note``; ``in_training`` is the final word):
+# "trained", or the reason it is left out. "cap" marks rows that were eligible but dropped by the
+# per-shop cap below.
+TRAINING_NOTES = ("trained", "cap", "test shop", "other", "low confidence", "disagree")
+
+# Per-shop cap (plan, step 2): at most this many training rows per (shop, topic), so a few shops
+# with long, repetitive terms do not dominate a topic. It applies to every row that enters
+# training, positives of the new topics and hard negatives alike (decision 2026-12-20: a shop
+# with 15 account clauses would otherwise teach "this shop's wording = personalData" just as much
+# as it would teach a new topic). One constant, used by ``apply_cap`` and shown in notebook 06.
+TRAINING_CAP = 5
+# The cap keeps "high" before "medium" confidence, then a fixed pseudo-random order: sha1 of the
+# clause id with this salt. No RNG and no dependence on file order, so the same answers always
+# give the same training set. Changing the salt changes which rows are kept.
+CAP_SALT = "clause-xray cap 2026-12-20"
+_CONFIDENCE_RANK = {c: i for i, c in enumerate(CONFIDENCE)}
 
 
 def keyword_agrees(keyword, topic: str) -> bool:
@@ -484,17 +513,78 @@ def source_of(split: str, keyword, topic: str) -> str:
     return "llm_negative"
 
 
-def enters_training(split: str, source: str, topic: str, confidence) -> bool:
-    """Which labels train the new head (user's suggestion, adopted 2026-12-20):
+def training_note(split: str, source: str, topic: str, confidence) -> str:
+    """``"trained"`` when the label may train the new head, else the reason it may not. Before the
+    per-shop cap (``apply_cap``), which can still turn "trained" into "cap". The rule (user's
+    suggestion, adopted 2026-12-20; disagreements user's decision 2026-12-20):
 
     - agreements and LLM-only labels for the new topics, and LLM labels of the hard negatives;
-    - never disagreements (kept in the file to be read, not trained on), never test shops;
+    - disagreements only when the LLM gives an EXISTING topic (one of the 22) with confidence
+      "high": they train as hard negatives with that topic. These are the keyword false hits
+      (a price change that mentions the notice period, a copyright clause that says "untersagt"),
+      exactly the confusers the head must learn to keep out of the new topics. Disagreements where
+      the LLM says the other new topic, ``other``, or is only medium/low sure stay out: there the
+      two signals really conflict;
+    - never test shops;
     - never "other" (the head has no "other" class yet; step 4 may use them);
     - never answers the LLM itself rated "low" confidence.
     """
-    if split != "train" or topic == OTHER or confidence == "low":
-        return False
-    return source in ("agree", "llm_only", "llm_negative")
+    if split != "train":
+        return "test shop"
+    if topic == OTHER:
+        return "other"
+    if confidence == "low":
+        return "low confidence"
+    if source == "disagree" and not (topic in EXISTING_TOPICS and confidence == "high"):
+        return "disagree"
+    return "trained"
+
+
+def enters_training(split: str, source: str, topic: str, confidence) -> bool:
+    """True when ``training_note`` says "trained" (before the per-shop cap)."""
+    return training_note(split, source, topic, confidence) == "trained"
+
+
+def _cap_key(clause_id: str) -> str:
+    """Fixed tie-break order for the cap: sha1 of salt + id."""
+    return hashlib.sha1(f"{CAP_SALT}:{clause_id}".encode()).hexdigest()
+
+
+def apply_cap(labels: pd.DataFrame, cap: int = TRAINING_CAP) -> pd.DataFrame:
+    """Keep at most ``cap`` training rows per (``site``, ``topic``): confidence "high" before
+    "medium", then ``_cap_key``. The rest get ``in_training`` False and ``training_note`` "cap".
+    Rows outside training and the test shops (never in training) are untouched. Returns a copy."""
+    out = labels.copy()
+    pool = out[out["in_training"]]
+    if pool.empty:
+        return out
+    ranked = pool.assign(
+        _conf=pool["confidence"].map(_CONFIDENCE_RANK).fillna(len(CONFIDENCE)),
+        _key=pool["id"].astype(str).map(_cap_key),
+    ).sort_values(["site", "topic", "_conf", "_key"])
+    over = ranked.index[ranked.groupby(["site", "topic"]).cumcount() >= cap]
+    out.loc[over, "in_training"] = False
+    out.loc[over, "training_note"] = "cap"
+    return out
+
+
+def drop_stale_answers(selection: pd.DataFrame, answers: pd.DataFrame) -> pd.DataFrame:
+    """Answers whose ``input_hash`` still matches the selected clause's text (``input_text``).
+
+    A rebuilt merged set can change the text behind an id; such an answer is about a text the
+    model never saw now, so it must not become a label. Rows without a hash count as current
+    (``gemini.current_rows``). The number dropped is logged as a warning (ids only, never text).
+    """
+    if not len(answers) or "input_text" not in selection.columns:
+        return answers
+    hashes = dict(zip(selection["id"].astype(str), selection["input_text"].map(input_hash)))
+    keep = current_rows(answers, hashes)
+    stale = answers.loc[~keep, "id"].astype(str).tolist()
+    if stale:
+        log.warning("%d saved answers are for an older clause text and are left out (ids %s%s); "
+                    "`clause-xray label` labels them again", len(stale), ", ".join(stale[:10]),
+                    ", ..." if len(stale) > 10 else "")
+    return answers[keep]
 
 
 def combine(selection: pd.DataFrame, answers: pd.DataFrame) -> pd.DataFrame:
@@ -502,23 +592,32 @@ def combine(selection: pd.DataFrame, answers: pd.DataFrame) -> pd.DataFrame:
 
     Clause text and LLM reasons are deliberately left out: the file is committed, and the reasons
     can quote the shops' texts. Failed answers (``error``) give no label; they are counted in the log.
+    Answers for an older text of the clause (``input_hash`` differs, see ``drop_stale_answers``) give
+    no label either. ``in_training`` is the final word on training: ``training_note`` says why a
+    row is out, including "cap" for the rows dropped by the per-shop cap (``apply_cap``).
     """
+    answers = drop_stale_answers(selection, answers)
     ok = answers[answers["error"].isna() & answers["topic"].isin(TOPICS)] if len(answers) else answers
     df = selection.drop(columns=["input_text"], errors="ignore").merge(
         ok[["id", "topic", "confidence", "model", "spec"]], on="id", how="inner")
     df["keyword_agrees"] = [keyword_agrees(k, t) for k, t in zip(df["keyword"], df["topic"])]
     df["source"] = [source_of(s, k, t) for s, k, t in zip(df["split"], df["keyword"], df["topic"])]
-    df["in_training"] = [enters_training(s, src, t, c) for s, src, t, c in zip(df["split"], df["source"], df["topic"], df["confidence"])]
+    df["training_note"] = [training_note(s, src, t, c) for s, src, t, c in zip(df["split"], df["source"], df["topic"], df["confidence"])]
+    df["in_training"] = df["training_note"] == "trained"
+    df = apply_cap(df)
     return df[LABEL_COLUMNS].sort_values(["split", "site", "id"]).reset_index(drop=True)
 
 
 def summary_tables(labels: pd.DataFrame) -> dict[str, pd.DataFrame]:
-    """Counts for the log and the notebook: topic x split, source x split, new topics per shop."""
+    """Counts for the log and the notebook: topic x split, source x split, source x training note
+    (how many rows of each source train, and why the others do not), training labels per topic."""
     by_topic = labels.pivot_table(index="topic", columns="split", values="id", aggfunc="size", fill_value=0)
     by_source = labels.pivot_table(index="source", columns="split", values="id", aggfunc="size", fill_value=0)
+    by_note = labels.pivot_table(index="source", columns="training_note", values="id", aggfunc="size", fill_value=0)
     trained = labels[labels["in_training"]]
     per_topic_training = trained.groupby("topic").agg(**{"Clauses (training)": ("id", "size"), "Shops": ("site", "nunique")})
-    return {"topic x split": by_topic, "source x split": by_source, "training labels": per_topic_training}
+    return {"topic x split": by_topic, "source x split": by_source, "source x training note": by_note,
+            "training labels": per_topic_training}
 
 
 # --- estimate -------------------------------------------------------------------------------------
