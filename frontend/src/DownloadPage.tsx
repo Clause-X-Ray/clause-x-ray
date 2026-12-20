@@ -1,57 +1,71 @@
-// Download page, reached from the header button. The desktop builds are step 4 of
-// docs/app-plan.md; until they exist the page says so instead of linking to a file.
-import { Badge, Button, Paper, Stack, Table, Text, Title } from "@mantine/core";
+// Download page, after the Stitch mockup "clause_x_ray_app_herunterladen". The desktop
+// builds are step 4 of docs/app-plan.md; until they exist the page says so instead of
+// linking to a file.
+import { Title } from "@mantine/core";
+
+import { BackIcon } from "./icons";
+import { PrivacyText, type Deployment } from "./privacy";
 
 const BUILDS = [
-  { system: "Windows", format: "Installer" },
-  { system: "Linux", format: "AppImage" },
+  { system: "Windows", format: "Installer", detail: "x64 · .exe" },
+  { system: "Linux", format: "AppImage", detail: "x86_64 · .AppImage" },
 ];
 
-export function DownloadPage({ onBack }: { onBack: () => void }) {
+interface Props {
+  onBack: () => void;
+  deployment: Deployment;
+}
+
+export function DownloadPage({ onBack, deployment }: Props) {
   return (
-    <Stack maw={760} mx="auto" mt="xl" gap="lg">
-      <Title order={1}>Download app</Title>
-      <Text>
-        A desktop app for Windows and Linux is planned. It will work offline, with the model
-        bundled, so no browser and no server are needed.
-      </Text>
-
-      <Paper withBorder>
-        <Table verticalSpacing="sm" horizontalSpacing="md">
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>System</Table.Th>
-              <Table.Th>Format</Table.Th>
-              <Table.Th>Status</Table.Th>
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {BUILDS.map((b) => (
-              <Table.Tr key={b.system}>
-                <Table.Td>{b.system}</Table.Td>
-                <Table.Td>{b.format}</Table.Td>
-                <Table.Td>
-                  <Badge variant="light" color="gray">
-                    Not available yet
-                  </Badge>
-                </Table.Td>
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
-      </Paper>
-
-      <Text c="dimmed" size="sm">
-        You do not need to wait for it to keep your documents private: this web version
-        already runs entirely on your computer. The model is loaded from your disk, the page
-        loads nothing from the internet, and uploaded documents are neither saved nor logged.
-      </Text>
-
+    <div className="cx-narrow">
       <div>
-        <Button variant="default" onClick={onBack}>
-          Back to the app
-        </Button>
+        <BackLink onBack={onBack} />
+        <Title order={1} id="page-title" tabIndex={-1} mt="md">
+          App herunterladen
+        </Title>
+        <p className="cx-lead">
+          Die Desktop-App für Windows und Linux wird vollständig offline laufen, mit dem Modell
+          an Bord, ohne Browser und ohne Server. Sie ist noch in Arbeit.
+        </p>
       </div>
-    </Stack>
+
+      <section className="cx-platforms" aria-label="Plattformen">
+        {BUILDS.map((b) => (
+          <div className="cx-platform" key={b.system}>
+            <div>
+              <h2>
+                {b.system} · {b.format}
+              </h2>
+              <span className="cx-mono cx-muted">{b.detail}</span>
+            </div>
+            <span className="cx-status-chip">Noch nicht verfügbar</span>
+          </div>
+        ))}
+      </section>
+
+      {deployment !== "hosted" && (
+        <p className="cx-note">
+          <PrivacyText deployment={deployment} onDownload={onBack} />
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** "Zurück zur Startseite", shared by the secondary pages. */
+export function BackLink({ onBack }: { onBack: () => void }) {
+  return (
+    <a
+      className="cx-link"
+      href="#"
+      onClick={(e) => {
+        e.preventDefault();
+        onBack();
+      }}
+    >
+      <BackIcon />
+      Zurück zur Startseite
+    </a>
   );
 }

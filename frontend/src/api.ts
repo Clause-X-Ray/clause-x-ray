@@ -42,6 +42,9 @@ export interface ClassifyResult {
   unsure_threshold: number;
   stats: { clauses: number; unsure: number; characters: number; seconds: number };
   model: { name: string; device: string };
+  // German message when the text is probably not German (the model only knows German AGB);
+  // null otherwise. The result is still complete: the warning is shown above it.
+  language_warning: string | null;
 }
 
 export interface Health {
@@ -50,13 +53,17 @@ export interface Health {
   loaded: boolean;
   device: string;
   version: string;
+  // Where the app runs; decides the privacy statement (privacy.tsx). Optional: an older
+  // backend does not send it, and then no privacy promise is shown at all.
+  deployment?: string;
   limits: { max_characters: number; max_upload_bytes: number };
 }
 
-// The API answers errors with {"detail": "..."}; the message is written for the user.
+// The API answers errors with {"detail": "..."}; the message is German and written for the
+// user, so it is shown as is.
 async function parse<T>(resp: Response): Promise<T> {
   if (resp.ok) return (await resp.json()) as T;
-  let message = `The server answered with status ${resp.status}.`;
+  let message = `Der Server hat mit Status ${resp.status} geantwortet.`;
   try {
     const body = await resp.json();
     if (typeof body?.detail === "string") message = body.detail;
@@ -86,6 +93,25 @@ export async function fetchHealth(): Promise<Health> {
   return parse<Health>(await fetch("/api/health"));
 }
 
+// Numbers shown to the user follow German conventions (design system, "Numbers & Units"):
+// decimal comma, a space before % and before units.
+
+/** 0.94 -> "94 %" */
 export function percent(p: number): string {
-  return `${Math.round(p * 100)}%`;
+  return `${Math.round(p * 100)}\u00a0%`;
+}
+
+/** 4.236 -> "4,2 s" */
+export function seconds(s: number): string {
+  return `${s.toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}\u00a0s`;
+}
+
+/** 1 -> "1 Klausel", 3 -> "3 Klauseln" */
+export function clauses(n: number): string {
+  return `${n.toLocaleString("de-DE")} ${n === 1 ? "Klausel" : "Klauseln"}`;
+}
+
+/** Clause number as a measurement label: zero-padded to the width of the total (min. 2). */
+export function clauseNumber(index: number, total: number): string {
+  return String(index + 1).padStart(Math.max(2, String(total).length), "0");
 }

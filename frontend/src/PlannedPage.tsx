@@ -1,0 +1,71 @@
+// "Geplante Funktionen": what the next releases are meant to bring, one calm line each.
+// Only plans written down in docs/app-plan.md and docs/new-topics-plan.md belong here, with
+// a status and no dates. Update PLANNED when those documents change.
+import { Title } from "@mantine/core";
+
+import { BackLink } from "./DownloadPage";
+
+type Status = "in Arbeit" | "geplant";
+
+// Source: docs/new-topics-plan.md (new topics, "Kein Thema passt") and docs/app-plan.md
+// steps 2-5 (other AGB types, read carefully and notes, desktop app, web version).
+export const PLANNED: { title: string; text: string; status: Status }[] = [
+  {
+    title: "Weitere Klauselthemen",
+    text: "Zuerst Kündigung und Vertragslaufzeit, damit auch solche Klauseln ein passendes Thema bekommen.",
+    status: "in Arbeit",
+  },
+  {
+    title: "„Kein Thema passt“",
+    text: "Klauseln, die zu keinem Thema gehören, werden als solche gekennzeichnet statt einem falschen Thema zugeordnet.",
+    status: "geplant",
+  },
+  {
+    title: "AGB über Online-Shops hinaus",
+    text: "AGB von Dienstleistungen und Abos werden zuverlässig erkannt.",
+    status: "geplant",
+  },
+  {
+    title: "Stellen zum genauen Lesen und eigene Notizen",
+    text: "Hinweise auf Fristen, Verlängerungen, Gebühren und Haftungsgrenzen, immer als Hinweis, nie als rechtliche Bewertung; dazu Notizen pro Klausel, die auf Ihrem Gerät bleiben.",
+    status: "geplant",
+  },
+  {
+    title: "Desktop-App",
+    text: "Für Windows und Linux, läuft vollständig offline.",
+    status: "geplant",
+  },
+  {
+    title: "Kostenlose Web-Version",
+    text: "Clause X-ray im Browser nutzen, ohne Installation.",
+    status: "geplant",
+  },
+];
+
+export function PlannedPage({ onBack }: { onBack: () => void }) {
+  return (
+    <div className="cx-narrow">
+      <div>
+        <BackLink onBack={onBack} />
+        <Title order={1} id="page-title" tabIndex={-1} mt="md">
+          Geplante Funktionen
+        </Title>
+        <p className="cx-lead">Was die nächsten Versionen bringen sollen. Ohne Termine.</p>
+      </div>
+
+      <ul className="cx-list cx-platforms">
+        {PLANNED.map((p) => (
+          <li className="cx-platform" key={p.title}>
+            <div className="cx-planned-text">
+              <h2>{p.title}</h2>
+              <p className="cx-note">{p.text}</p>
+            </div>
+            <span className="cx-status-chip" data-status={p.status}>
+              {p.status === "in Arbeit" ? "In Arbeit" : "Geplant"}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
