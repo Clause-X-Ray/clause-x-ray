@@ -7,9 +7,9 @@ later.
 
 How it fits together:
 
-- **Model repo** `agbxray/gbert-base-agb`: the fine-tuned model plus a model card
+- **Model repo** `clause-x-ray/gbert-base-agb`: the fine-tuned model plus a model card
   (CC-BY-SA 4.0, like AGB-DE). Uploaded once by hand with `clause-xray publish-model`.
-- **Space** `agbxray/agbxray`: the app sources of one commit plus the Space card
+- **Space** `clause-x-ray/clause-x-ray`: the app sources of one commit plus the Space card
   (`deploy/hf-space/README.md`). The Space builds the last stage of the `Dockerfile`
   (`space`), which downloads the model from the model repo at build time and runs
   `clause-xray serve` on port 7860 with `CLAUSE_XRAY_DEPLOYMENT=hosted`.
@@ -18,7 +18,7 @@ How it fits together:
 
 ## One-time setup
 
-1. **Organization.** Create the Hugging Face organization `agbxray`
+1. **Organization.** Create the Hugging Face organization `clause-x-ray`
    (huggingface.co/organizations/new).
 2. **Write token for yourself.** Create a token with write access to the organization
    (Settings, Access Tokens), then log in once on this computer:
@@ -35,7 +35,7 @@ How it fits together:
        uv run --group app --group encoder clause-xray publish-model --upload
 
 4. **Token for GitHub Actions.** Create a fine-grained token with write access to the Space
-   repo `spaces/agbxray/agbxray` only. In the GitHub repo: Settings, Environments, create
+   repo `spaces/clause-x-ray/clause-x-ray` only. In the GitHub repo: Settings, Environments, create
    `hf-space`, add the secret `HF_TOKEN`.
 5. **First deploy.** Either run the workflow "Deploy Space" by hand (Actions tab, Run
    workflow) or deploy from this computer:
@@ -45,7 +45,7 @@ How it fits together:
 
    The first upload creates the Space (Docker, free CPU). The build takes about 10 minutes
    (PyTorch CPU wheels, frontend build, model download).
-6. **Check.** Open the Space page and the direct URL (`https://agbxray-agbxray.hf.space`):
+6. **Check.** Open the Space page and the direct URL (`https://clause-x-ray-clause-x-ray.hf.space`):
    the consent dialog appears, `/api/health` reports `"deployment": "hosted"`.
 
 ## Later updates

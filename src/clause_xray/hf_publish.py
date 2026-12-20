@@ -28,8 +28,8 @@ from clause_xray.data import REPO_ROOT
 
 log = logging.getLogger(__name__)
 
-MODEL_REPO = "agbxray/gbert-base-agb"
-SPACE_REPO = "agbxray/agbxray"
+MODEL_REPO = "clause-x-ray/gbert-base-agb"
+SPACE_REPO = "clause-x-ray/clause-x-ray"
 # The files the app's classifier loads; nothing else from the training folder is uploaded
 # (no optimizer state, checkpoints or training logs).
 MODEL_FILES = ("config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json")
@@ -57,11 +57,11 @@ tags:
 - agb
 ---
 
-# AGB-X-Ray topic classifier (gbert-base)
+# Clause X-ray topic classifier (gbert-base)
 
 Gives each clause of German consumer terms and conditions (AGB, online shops selling goods)
 one of 22 topics, such as payment, delivery, withdrawal or liability. It is the model behind
-the AGB-X-Ray app.
+the Clause X-ray app.
 
 ## Training data and licence
 

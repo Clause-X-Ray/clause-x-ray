@@ -83,7 +83,7 @@ CMD ["clause-xray", "serve", "--host", "0.0.0.0", "--port", "8000", "--model-dir
 # pinned to a commit of the model repo through a Space variable (Spaces pass variables to the
 # build as build args), so a model update is a deliberate change, not a side effect.
 FROM app AS space
-ARG MODEL_REPO=agbxray/gbert-base-agb
+ARG MODEL_REPO=clause-x-ray/gbert-base-agb
 ARG MODEL_REVISION=main
 USER root
 RUN HF_HUB_OFFLINE=0 python -c "import sys; from huggingface_hub import snapshot_download; \

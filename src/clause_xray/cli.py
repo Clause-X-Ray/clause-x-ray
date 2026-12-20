@@ -643,7 +643,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     pm.add_argument("--model-dir", type=Path, default=None,
                     help="model folder (default: as for serve)")
-    pm.add_argument("--repo", default="agbxray/gbert-base-agb", help="model repo id")
+    pm.add_argument("--repo", default="clause-x-ray/gbert-base-agb", help="model repo id")
     pm.add_argument("--out", type=Path, default=Path("runs/hf-model"), help="staging folder")
     pm.add_argument("--upload", action="store_true",
                     help="upload (needs a write token: HF_TOKEN or `hf auth login`)")
@@ -654,7 +654,7 @@ def main(argv: list[str] | None = None) -> int:
         help="stage a commit's app sources for the Hugging Face Space; --upload deploys them",
     )
     ds.add_argument("--ref", default="HEAD", help="commit to deploy (default HEAD)")
-    ds.add_argument("--repo", default="agbxray/agbxray", help="Space repo id")
+    ds.add_argument("--repo", default="clause-x-ray/clause-x-ray", help="Space repo id")
     ds.add_argument("--out", type=Path, default=Path("runs/hf-space"), help="staging folder")
     ds.add_argument("--upload", action="store_true",
                     help="upload (needs a write token: HF_TOKEN or `hf auth login`)")

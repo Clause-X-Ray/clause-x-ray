@@ -59,7 +59,7 @@ jobs:
     needs: check
     runs-on: ubuntu-latest
     # Only the main repo deploys, never a fork.
-    if: github.repository_owner == 'agbxray' || github.repository_owner == 'mutabalShawandar'
+    if: github.repository_owner == 'clause-x-ray' || github.repository_owner == 'mutabalShawandar'
     environment: hf-space
     env:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}

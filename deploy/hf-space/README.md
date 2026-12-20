@@ -1,14 +1,14 @@
 ---
-title: AGB-X-Ray
+title: Clause X-ray
 sdk: docker
 app_port: 7860
 license: apache-2.0
 short_description: Topics of German shop terms (AGB), clause by clause
 models:
-- agbxray/gbert-base-agb
+- clause-x-ray/gbert-base-agb
 ---
 
-# AGB-X-Ray
+# Clause X-ray
 
 Shows which topics the clauses of German online-shop terms and conditions (AGB) cover:
 payment, delivery, withdrawal, liability and 18 more.
