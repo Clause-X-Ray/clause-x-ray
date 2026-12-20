@@ -46,8 +46,10 @@ function useHash(): [string, (h: string) => void] {
     return () => window.removeEventListener("hashchange", onChange);
   }, []);
   const go = (h: string) => {
-    if (h === "" && window.location.hash) {
-      // Back to the app without a trailing "#" in the address bar.
+    if (h === "") {
+      // Back to the app without a trailing "#" in the address bar ("location.hash = ''"
+      // would leave one), and no new history entry when the app is already showing.
+      if (!window.location.hash) return;
       history.pushState(null, "", window.location.pathname + window.location.search);
       setHash("");
     } else {
@@ -91,6 +93,12 @@ export function App() {
   }, [view, page]);
 
   const open = (p: Page) => go(PAGE_HASH[p]);
+  // Brand button: back to the start screen from anywhere, also from a result (which is
+  // discarded, like "Neues Dokument prüfen" does).
+  const home = () => {
+    setResult(null);
+    go("");
+  };
 
   // The header is sticky. Its real height (it wraps differently per width and font size)
   // goes into --cx-header-h, which styles.css uses for scroll-padding, the clauses'
@@ -134,7 +142,7 @@ export function App() {
       </a>
       <header className="cx-header" ref={headerRef}>
         <div className="cx-bar">
-          <button type="button" className="cx-brand" onClick={() => open("app")}>
+          <button type="button" className="cx-brand" onClick={home}>
             <LogoMark size={24} />
             <span>Clause X-ray</span>
             {version && <span className="cx-mono cx-version">{version}</span>}

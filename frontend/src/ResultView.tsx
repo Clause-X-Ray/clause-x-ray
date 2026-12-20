@@ -34,7 +34,7 @@ export function ResultView({ result, deployment, onNew }: Props) {
   // Scroll target, applied after the next render so a cleared filter has shown the clause.
   const [scrollTo, setScrollTo] = useState<number | null>(null);
   // Clause at the top of the reading area: the scan line on the map.
-  const current = useCurrentClause(result.clauses.length);
+  const current = useCurrentClause(result.clauses.length, filter);
 
   const groupsById = useMemo(
     () => Object.fromEntries(result.groups.map((g) => [g.id, g])),
@@ -156,8 +156,10 @@ export function ResultView({ result, deployment, onNew }: Props) {
 }
 
 /** Id of the first clause card whose bottom is below the top of the window (scroll spy).
- * Read on scroll, at most once per frame; cards are found by their DOM id. */
-function useCurrentClause(count: number): number | null {
+ * Read on scroll, at most once per frame; cards are found by their DOM id.
+ * `filter` is a dependency so the spy re-reads the cards after a filter change has rendered:
+ * the filter jumps to the top, and when the page is already there no scroll event fires. */
+function useCurrentClause(count: number, filter: string | null): number | null {
   const [current, setCurrent] = useState<number | null>(null);
   useEffect(() => {
     let frame = 0;
@@ -188,7 +190,7 @@ function useCurrentClause(count: number): number | null {
       window.removeEventListener("resize", onScroll);
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [count]);
+  }, [count, filter]);
   return current;
 }
 
