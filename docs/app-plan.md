@@ -11,12 +11,14 @@ The app is built in steps. Each step is small enough to review on its own, and l
 | 3 | "Read carefully" highlights and personal notes | a validated risk signal (`void` in AGB-DE is weak) | planned |
 | 4 | Downloadable offline desktop app (Windows, Linux) | steps 1-2, ONNX export | planned |
 | 5 | Free public web version | step 1 (5a), ONNX export (5b) | planned |
+| 6 | Demo embedded in the author's website (omartra.de) | 5a (option a), 5b (option b) | planned |
 
 ---
 
 ## Principles
 
-- **Simple and calm.** Plain components, no decorative effects: no emojis, no glowing borders, no gradients, no animations beyond what the components do by default. Light theme by default, dark theme follows the system.
+- **Simple and calm.** Plain components, no decorative effects: no emojis, no glowing borders, no gradients, no animations beyond what the components do by default. Light theme by default, dark theme follows the system. The visual design follows the Stitch design system "Radiograph Legal Reader" (cool blue-greys, 1px hairlines, system fonts, monospace only for measurement labels), translated into a Mantine theme (`frontend/src/theme.ts`).
+- **German UI.** All visible text, topic names and API messages for the user are German, formal "Sie".
 - **The document stays in front.** Classification is a way to navigate the text, not a replacement for it. The user should get to the right paragraph faster, then read it.
 - **Honest about uncertainty.** Clauses the model is unsure about are marked as such. The completeness list is a checklist, not legal advice.
 - **Local only.** The UI loads no external resources (no web fonts, CDNs or analytics), the API makes no outgoing requests, and uploaded text is never stored or logged.
@@ -35,15 +37,18 @@ The app is built in steps. Each step is small enough to review on its own, and l
 
 ### What the user sees
 
-1. **Start screen.** One sentence on what the app does, a drop zone for a file (`.txt`, `.pdf`) and a text area to paste the AGB instead. A note that everything stays on this computer. A "Download app" button in the header.
-2. **Result screen**, two columns:
+1. **Start screen.** One sentence on what the app does, a calm notice that only German shop AGB are supported, a drop zone for a file (`.txt`, `.pdf`) and a text area to paste the AGB instead. The privacy statement for the deployment mode (see step 5). Header: logo, version from `/api/health`, "So funktioniert es", "Stern geben" (GitHub link), "App herunterladen".
+2. **Result screen**, three parts (overview, the "Röntgenbild" document map, the document). Above them a warning if the text is probably not German (`language_warning`, the result is still shown).
    - **Left: overview.**
      - *Read first:* the topic groups that matter most to a customer (withdrawal, warranty, liability, payment and prices, delivery), each with its number of clauses and a link that scrolls to its first clause.
      - *All topics:* every topic group with its clause count; clicking one filters the document to that group.
      - *Not found:* topics that most shop AGB contain but this one does not seem to (completeness check), phrased as "no clause about X found", not as an error.
    - **Right: the document.** All clauses in order, each with its heading, its text and a topic badge. Clauses below 50% confidence get a quiet "unsure" marker and show the second-best topic. Clicking a clause shows its details (topic, confidence, runner-up) in place.
-   - A small status line: number of clauses, time taken, model name, "processed on this computer".
-3. **Download page.** Reached from the header button. Lists the planned Windows and Linux builds. Until step 4 ships, the entries say "not available yet" instead of pointing to a file, and the page explains that the web version already runs locally.
+   - **Röntgenbild:** a thin strip with one mark per clause in document order, coloured by topic group, hatched when unsure; a scan line at the reading position, a ring on the selected clause. Clicking a mark jumps to the clause. One tab stop, arrow keys inside; every mark has a text name. On narrow screens it lies across the top.
+   - A small status line: number of clauses, unsure clauses, time taken, model name, where it was processed.
+3. **Download page.** Reached from the header button. Lists the planned Windows and Linux builds. Until step 4 ships, the entries say "not available yet" instead of pointing to a file.
+4. **"So funktioniert es"**: what happens to a document, what the model knows (AGB-DE), how good it is (numbers from `docs/results.md`), limits, no legal advice, privacy, version and source.
+5. **"Geplante Funktionen"**: one line per planned feature with a status ("in Arbeit" / "geplant"), only plans from this file and `new-topics-plan.md`; a "Mitwirken" link to the contributing guide (works once the repo is public and `CONTRIBUTING.md` exists).
 
 ### Topic groups
 
@@ -73,6 +78,8 @@ The model predicts 22 topics; the UI shows them in groups, so the overview stays
 
 - [x] The API classifies a pasted text and an uploaded `.txt` / `.pdf`, tested with a fake classifier (no model needed in tests).
 - [x] The frontend builds (`npm run build`), type-checks, and shows the start screen, result screen and download page.
+- [x] German UI after the Stitch design, light and dark, checked in a browser with a fake classifier (desktop, tablet, phone width).
+- [x] A warning for text that is probably not German; the deployment mode decides the privacy statement.
 - [ ] `clause-xray serve` serves API and built frontend on `localhost`; the browser loads nothing from outside.
 - [ ] The user has tried it on a real shop AGB with the real model and is happy with the result.
 
@@ -109,5 +116,38 @@ A public link for the demo, at no cost. Two stages:
 
 - **5a, quick demo: the step 1 app on a free Hugging Face Space** (Docker, CPU). Needs a Dockerfile and the model uploaded; no code changes. Limits: the free Space sleeps when idle (slow first request after a pause), and uploaded text is processed on that server, so the page must say so instead of "stays on this computer".
 - **5b, final: everything in the browser, static hosting** (Vercel, Netlify, Cloudflare Pages or GitHub Pages). The int8 ONNX model from step 4 (about 110 MB) is published on the Hugging Face Hub and loaded by the browser once, then cached; inference runs with onnxruntime-web or transformers.js. The clause splitter is ported to TypeScript (with the Python tests as reference cases). The text never leaves the browser, there is no server to sleep or pay for, and 5a can then be retired.
+- **Privacy statement per mode.** The backend reports where it runs (`CLAUSE_XRAY_DEPLOYMENT`, in `/api/health`); the frontend picks the text from one module, `frontend/src/privacy.tsx`. 5a runs with `hosted`: the page says the document is sent to the server and processed there, never "stays on this computer". 5b adds a third mode (in the browser) in the same module.
 - Why not the step 1 backend on Vercel: PyTorch plus the 440 MB model exceeds what serverless functions are made for (bundle size, model reload on every cold start).
 - Check the free tiers' current limits and terms right before deploying; they change.
+
+## Step 6: demo embedded in the author's website (planned, plan only)
+
+A visitor of omartra.de opens Clause X-ray as a popup over the website and tries it on an AGB, without leaving the page. Two ways, depending on which web version exists.
+
+**(a) iframe of the hosted web version (5a), in a modal.** A button on omartra.de opens a modal with an `<iframe>` of the 5a Space.
+- The simplest option: no code from the app runs on the website, the app stays as it is.
+- The document is sent to the 5a server, so the app runs in `hosted` mode and shows the hosted privacy text.
+- Framing must be allowed for exactly one site. **Today it is blocked:** `server.py` sends `frame-ancestors 'none'` in the CSP (no X-Frame-Options header is set). A config setting (e.g. `CLAUSE_XRAY_FRAME_ANCESTORS=https://omartra.de`) would put that origin into `frame-ancestors`, and X-Frame-Options stays unset (it cannot name an origin). Never `*`: any site could then frame the app and overlay it.
+- The free Space sleeps when idle, so the first request after a pause takes about a minute: the modal shows a loading state until `/api/health` answers.
+- A public server needs rate limiting (per IP, and a cap on concurrent classifications), or one visitor can keep the free CPU busy for everyone.
+
+**(b) Embeddable script or web component with the in-browser model (5b).** omartra.de loads one script that defines `<clause-xray-demo>`; the int8 ONNX model (about 110 MB) runs in the visitor's browser.
+- Nothing leaves the visitor's browser, and there is no server cost and no limit.
+- A big download: load the model only when the popup is opened, with a progress bar, and let the browser cache it.
+- Heavy on phones (memory, battery, download size): on small screens offer the link to the full app instead, or warn before the download.
+- The shadow DOM keeps the widget's styles apart from the website's, in both directions.
+
+**Demo extras (both options).**
+- A "Beispiel-AGB laden" button that fills in a public sample text, so a visitor can try it without their own document.
+- "Demo" marked clearly in the popup.
+- A link to the full app and to the download page.
+
+**Recommendation.** (a) first, because it builds directly on 5a and needs only the frame setting, a loading state and rate limiting. Then (b) once 5b exists, because it removes the server from the demo entirely.
+
+**Done when:**
+- a button on omartra.de opens the demo in a modal, and closing it returns to the page (focus back on the button, Escape closes);
+- the app can be framed by `https://omartra.de` only, tested with another origin that must be refused;
+- the first request after the Space slept shows a loading state, not an error;
+- rate limiting is on and tested;
+- the sample AGB, the "Demo" mark and the link to the full app are there;
+- for (b): the model loads only on opening, with progress, and no request leaves the browser after that (checked in the network tab).

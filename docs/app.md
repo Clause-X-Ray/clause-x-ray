@@ -2,6 +2,8 @@
 
 Upload the AGB of an online shop, see every clause tagged with its topic and jump to the parts that matter. Everything runs on your computer: the model is loaded from disk, the page loads nothing from the internet, and uploaded text is never saved or logged. Plan and later steps: [app-plan.md](app-plan.md).
 
+The UI is German (formal "Sie"), and so are the topic names and every message the API returns to the user. The design follows the Stitch design system ("Radiograph Legal Reader"): flat, system fonts, light and dark following the system setting. Pages: start, result (overview, the "Röntgenbild" document map, the clauses), "So funktioniert es", "Geplante Funktionen", "App herunterladen".
+
 ## Run the app with Docker
 
 The easiest way: one command, no Python or Node setup on the host. You need Docker and the fine-tuned model folder (see below). The image contains the app and the built frontend; the model is mounted read-only from `models/`.
@@ -42,6 +44,8 @@ export CLAUSE_XRAY_MODEL_DIR=/path/to/models/gbert-base-seed43
 
 Options: `--port` (default 8000), `--host` (default `127.0.0.1`, this computer only). Without a built frontend, `serve` runs the API only and says so in the log.
 
+**Deployment mode.** `CLAUSE_XRAY_DEPLOYMENT` = `local` (default) or `hosted` tells the UI which privacy statement it may show. `local`: the app runs on the user's own computer, the document stays there. `hosted`: a public web version (plan step 5a), the document is sent to that server, and the UI says so instead of "stays on this computer". Any other value stops `serve` before the model loads. The statements live in one module, `frontend/src/privacy.tsx`; if `/api/health` fails or sends no mode, the UI makes no privacy promise at all.
+
 ## Development setup
 
 Two terminals: the API with the real model, and the Vite dev server with hot reload, which forwards `/api` to port 8000.
@@ -66,9 +70,10 @@ cd frontend && npm run build      # type-check (tsc) and production build
 
 ## API
 
-- `POST /api/classify`: JSON `{"text": "..."}` or a multipart upload with a `file` field (`.txt` in UTF-8, UTF-16 or Windows-1252, or `.pdf` with a text layer). Limits: 200,000 characters of text, 10 MB per file. Returns the clauses in document order (`id`, `title`, `text`, `topic`, `group`, `confidence`, `topic_2`, `confidence_2`, `unsure`), the topic groups with counts, unsure counts and first clause, the expected topics that were not found (each with `unsure_match_clause_id`: the first clause given that topic below 50%, or `null`), topic labels, timings and the model name. Errors come back as `{"detail": "..."}` with a message meant for the user; an unexpected server error gives status 500 with a generic message, and the log names only the error type.
+- `POST /api/classify`: JSON `{"text": "..."}` or a multipart upload with a `file` field (`.txt` in UTF-8, UTF-16 or Windows-1252, or `.pdf` with a text layer). Limits: 200,000 characters of text, 10 MB per file. Returns the clauses in document order (`id`, `title`, `text`, `topic`, `group`, `confidence`, `topic_2`, `confidence_2`, `unsure`), the topic groups with counts, unsure counts and first clause, the expected topics that were not found (each with `unsure_match_clause_id`: the first clause given that topic below 50%, or `null`), German topic labels, timings, the model name and `language_warning`. Errors come back as `{"detail": "..."}` with a German message meant for the user; an unexpected server error gives status 500 with a generic message, and the log names only the error type.
+- **Language check:** `language_warning` is a German message when the text is probably not German, else `null`. The text is still classified (the user may want the result anyway); the UI shows the warning above the result. The check reuses the collector's stop-word shares (`collect.extract.language_scores`): fewer than 12% German stop words, or more English than German ones, on texts of 40+ words. AGB-DE contracts score 28-36%. A purely English text has no clauses left after splitting (the splitter drops English paragraphs as page furniture), so it gets a 422 whose message says the text does not look German.
 - PDF text is cleaned before splitting: running headers and footers (lines repeated at the top or bottom of most pages) and page numbers are dropped, pages are joined so a sentence over a page break stays one clause, and words hyphenated at a line end are rejoined. Encrypted PDFs are not supported yet.
-- `GET /api/health`: model name, device, version, limits.
+- `GET /api/health`: model name, device, version, deployment mode (`local` / `hosted`), limits. The UI shows the version in header and footer from here; it is never hard-coded in the frontend.
 
 ## Where things are
 
@@ -77,7 +82,12 @@ cd frontend && npm run build      # type-check (tsc) and production build
 | Topic groups, "Read first", completeness list | `src/clause_xray/app/topics.py` |
 | Model loaded once, inference | `src/clause_xray/app/classifier.py` (reuses `finetune.load_model` and `_predict_proba`) |
 | File to text, clauses, result | `src/clause_xray/app/analyse.py` |
-| FastAPI app | `src/clause_xray/app/server.py` |
+| Language check | `src/clause_xray/app/language.py` |
+| FastAPI app, deployment mode | `src/clause_xray/app/server.py` |
 | `serve` command | `src/clause_xray/cli.py` |
 | Frontend (React, Mantine) | `frontend/src/` |
+| Design tokens and Mantine theme | `frontend/src/theme.ts`, `frontend/src/styles.css` |
+| Privacy statements per deployment mode | `frontend/src/privacy.tsx` |
+| External links (GitHub, contributing guide, omartra.de, AGB-DE) | `frontend/src/links.ts` |
+| Planned features list | `frontend/src/PlannedPage.tsx` (from app-plan.md and new-topics-plan.md) |
 | Tests | `tests/test_app.py` |

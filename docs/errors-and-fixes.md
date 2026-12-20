@@ -20,6 +20,22 @@ Newest entries on top. Copy the template below for each new entry.
 
 <!-- Entries go below this line -->
 
+### 2026-12-20: An English AGB gave "no clauses found" instead of a language hint
+
+- **Area:** API
+- **Symptom:** while adding the language warning to the app, a test with an English AGB expected a classified result with a warning and got a 422 "Keine Klauseln gefunden".
+- **Cause:** the clause splitter (`collect.extract.split_clauses`) drops English paragraphs as page furniture (`is_noise`: cookie banners and "Skip to content" on crawled pages). An English text therefore has no clauses left, and the generic "no clauses" message did not say why.
+- **Fix:** `app/language.py` reuses the collector's stop-word shares; `analyse.analyse` raises a message that says the text does not look German when no clauses are left and the text is not German, and adds `language_warning` to results of other non-German texts (e.g. French), which are still classified.
+- **Lesson:** a check added in one stage (crawling) also acts on every later input; test new input kinds end to end, not only the new function.
+
+### 2026-12-20: Python rewrote LF files with CRLF on Windows
+
+- **Area:** setup
+- **Symptom:** after editing source files with a small Python script, git warned "CRLF will be replaced by LF" and the diff touched every line.
+- **Cause:** `Path.write_text` opens the file in text mode, which writes `os.linesep` (`\r\n` on Windows) for every `\n`.
+- **Fix:** convert back to LF; write with `open(path, "w", newline="")` (or `newline="\n"`) in edit scripts.
+- **Lesson:** on Windows, write repo files with an explicit `newline`; `.gitattributes` normalises on commit, but the working tree diff is unreadable until then.
+
 ### 2026-12-20: PDF uploads gave footer clauses, split sentences and broken words
 
 - **Area:** API
