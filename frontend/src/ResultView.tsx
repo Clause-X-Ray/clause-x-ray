@@ -165,10 +165,12 @@ function useCurrentClause(count: number): number | null {
       frame = 0;
       const cards = document.querySelectorAll<HTMLElement>(".cx-clause");
       let found: number | null = null;
+      // Just below the sticky header, and on narrow screens below the map stuck under it.
+      const header = (document.querySelector(".cx-header")?.getBoundingClientRect().bottom ?? 0) + 8;
+      const map = (document.querySelector(".cx-strip-wrap")?.getBoundingClientRect().bottom ?? 0) + 8;
+      const edge = window.matchMedia("(min-width: 62em)").matches ? header : Math.max(header, map);
       for (const card of cards) {
-        // 32 px: just below the sticky top offset of the overview and map (on narrow screens,
-    // where the map sticks to the top instead, the card under it counts as current).
-        if (card.getBoundingClientRect().bottom > 32) {
+        if (card.getBoundingClientRect().bottom > edge) {
           found = Number(card.dataset.clauseId);
           break;
         }

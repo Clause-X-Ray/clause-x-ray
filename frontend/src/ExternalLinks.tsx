@@ -26,7 +26,9 @@ export function GitHubStarLink({ compact = false }: { compact?: boolean }) {
       aria-label={(compact ? "Stern geben auf GitHub" : "Auf GitHub einen Stern geben") + NEW_TAB}
     >
       <GitHubMark />
-      {compact ? "Stern geben" : "Auf GitHub einen Stern geben"}
+      <span className={compact ? "cx-btn-label" : undefined}>
+        {compact ? "Stern geben" : "Auf GitHub einen Stern geben"}
+      </span>
     </a>
   );
 }

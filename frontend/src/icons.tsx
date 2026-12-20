@@ -76,3 +76,24 @@ export function HatchIcon({ size = 12 }: IconProps) {
     </svg>
   );
 }
+
+/** Question mark in a circle, for "So funktioniert es". */
+export function HelpIcon({ size = 16 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true" focusable="false">
+      <circle cx="8" cy="8" r="6.25" />
+      <path d="M6.25 6.25a1.75 1.75 0 113 1.25c-.6.45-1.25.8-1.25 1.75" />
+      <circle cx="8" cy="11.5" r="0.75" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+/** Arrow down onto a line, for "App herunterladen". */
+export function DownloadIcon({ size = 16 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d="M8 2.5v8m0 0L4.75 7.25M8 10.5l3.25-3.25" />
+      <path d="M3 13.5h10" />
+    </svg>
+  );
+}

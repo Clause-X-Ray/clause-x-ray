@@ -12,7 +12,7 @@ import { BackgroundGrid } from "./BackgroundGrid";
 import { DownloadPage } from "./DownloadPage";
 import { ContributeLink, GitHubStarLink } from "./ExternalLinks";
 import { HowItWorksPage } from "./HowItWorksPage";
-import { LogoMark } from "./icons";
+import { DownloadIcon, HelpIcon, LogoMark } from "./icons";
 import { WEBSITE_LABEL, WEBSITE_URL } from "./links";
 import { PlannedPage } from "./PlannedPage";
 import { deploymentOf, DISCLAIMER_SHORT } from "./privacy";
@@ -91,12 +91,40 @@ export function App() {
   }, [view, page]);
 
   const open = (p: Page) => go(PAGE_HASH[p]);
+
+  // The header is sticky. Its real height (it wraps differently per width and font size)
+  // goes into --cx-header-h, which styles.css uses for scroll-padding, the clauses'
+  // scroll-margin and the top offset of the sticky overview and map, so nothing a jump or
+  // a focus move lands on hides under the header.
+  const headerRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const set = () =>
+      document.documentElement.style.setProperty("--cx-header-h", `${el.offsetHeight}px`);
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // "Zum Inhalt springen": focus <main> directly. A plain href="#main" would change the hash,
+  // which this app uses for its pages.
+  const skipToMain = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const main = document.getElementById("main");
+    main?.focus({ preventScroll: true });
+    main?.scrollIntoView({ block: "start" });
+  };
   const version = health ? `v${health.version}` : null;
 
   return (
     <div className="cx-page">
       <BackgroundGrid />
-      <header className="cx-header">
+      <a className="cx-skip" href="#main" onClick={skipToMain}>
+        Zum Inhalt springen
+      </a>
+      <header className="cx-header" ref={headerRef}>
         <div className="cx-bar">
           <button type="button" className="cx-brand" onClick={() => open("app")}>
             <LogoMark size={24} />
@@ -110,7 +138,9 @@ export function App() {
               href={PAGE_HASH.how}
               aria-current={page === "how" ? "page" : undefined}
             >
-              So funktioniert es
+              <HelpIcon />
+              {/* On phones only the icon shows; the text stays for screen readers. */}
+              <span className="cx-btn-label">So funktioniert es</span>
             </a>
             <GitHubStarLink compact />
             <a
@@ -118,13 +148,14 @@ export function App() {
               href={PAGE_HASH.download}
               aria-current={page === "download" ? "page" : undefined}
             >
-              App herunterladen
+              <DownloadIcon />
+              <span className="cx-btn-label">App herunterladen</span>
             </a>
           </nav>
         </div>
       </header>
 
-      <main className="cx-main">
+      <main className="cx-main" id="main" tabIndex={-1}>
         {page === "download" ? (
           <DownloadPage onBack={() => open("app")} deployment={deployment} />
         ) : page === "how" ? (

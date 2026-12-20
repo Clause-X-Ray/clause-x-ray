@@ -124,8 +124,72 @@ body {
 .cx-footer {
   background: var(--cx-surface-lowest);
 }
+/* Sticky header: solid surface and the hairline only (no shadow), above the content and the
+   background grid. Its measured height is --cx-header-h (App.tsx). */
 .cx-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   border-bottom: 1px solid var(--cx-outline-variant);
+}
+html {
+  scroll-padding-top: calc(var(--cx-header-h, 57px) + 8px);
+}
+.cx-main:focus {
+  outline: none;
+}
+/* Skip link: off screen until focused, then above the header. */
+.cx-skip {
+  position: absolute;
+  left: 16px;
+  top: -100px;
+  z-index: 30;
+  padding: 8px 12px;
+  border: 1px solid var(--cx-primary);
+  border-radius: 4px;
+  background: var(--cx-surface-lowest);
+  color: var(--cx-primary);
+  font-size: 14px;
+  font-weight: 500;
+}
+.cx-skip:focus {
+  top: 8px;
+  outline: 2px solid var(--cx-primary);
+  outline-offset: 2px;
+}
+/* Phones: the header links show their icon only (the text stays for screen readers), so the
+   sticky header is one row instead of three. */
+@media (max-width: 48em) {
+  .cx-header .cx-btn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+  .cx-header .cx-button {
+    padding: 9px;
+  }
+  .cx-header .cx-bar {
+    flex-wrap: nowrap;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+  .cx-header .cx-brand {
+    gap: 8px;
+    min-width: 0;
+  }
+}
+@media print {
+  .cx-header {
+    position: static;
+  }
+  .cx-grid,
+  .cx-skip {
+    display: none;
+  }
 }
 .cx-footer {
   border-top: 1px solid var(--cx-outline-variant);
@@ -308,14 +372,14 @@ body {
   .cx-overview,
   .cx-strip-wrap {
     position: sticky;
-    top: 24px;
-    max-height: calc(100vh - 48px);
+    top: calc(var(--cx-header-h, 57px) + 24px);
+    max-height: calc(100vh - var(--cx-header-h, 57px) - 48px);
   }
   .cx-overview {
     overflow-y: auto;
   }
   .cx-strip-wrap {
-    height: calc(100vh - 48px);
+    height: calc(100vh - var(--cx-header-h, 57px) - 48px);
   }
 }
 @media (max-width: 48em) {
@@ -501,7 +565,7 @@ body {
   /* Stays at the top of the window while reading, like the sticky column on wide screens. */
   .cx-strip-wrap {
     position: sticky;
-    top: 0;
+    top: var(--cx-header-h, 57px);
     z-index: 2;
     padding: 8px 0;
     background: var(--cx-surface);
@@ -562,7 +626,7 @@ body {
   background: var(--cx-surface-lowest);
   border: 1px solid var(--cx-outline-variant);
   border-radius: 4px;
-  scroll-margin-top: 24px;
+  scroll-margin-top: calc(var(--cx-header-h, 57px) + 24px);
 }
 .cx-clause:focus {
   outline: none;
@@ -779,7 +843,7 @@ body {
 /* Narrow screens: a clause jumped to lands below the sticky map, not under it. */
 @media (max-width: 61.99em) {
   .cx-clause {
-    scroll-margin-top: 60px;
+    scroll-margin-top: calc(var(--cx-header-h, 57px) + 60px);
   }
 }
 
