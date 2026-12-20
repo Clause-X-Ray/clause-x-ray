@@ -70,9 +70,10 @@ What is involved:
 5. **First deploy.** Push to `main` (or merge the pull request). The job summary of the
    "deploy" job shows the URL. Open it, click "Modell herunterladen", and in the browser's
    developer tools (Network) check that the model files come from `huggingface.co` and the
-   host it redirects to, with no error from the Content-Security-Policy. If Hugging Face
-   redirects to a host that is not in `connect-src` (vercel.json), add it there and in
-   `tests/test_vercel_config.py`.
+   host it redirects to, with no error from the Content-Security-Policy. `connect-src`
+   (vercel.json) allows `huggingface.co` and the subdomains of `huggingface.co` and `hf.co`,
+   because the CDN host of the redirect changes by region and over time (on 2026-12-20:
+   `us.aws.cdn.hf.co`).
 
 ## Changing the model
 

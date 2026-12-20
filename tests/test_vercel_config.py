@@ -1,9 +1,9 @@
 """The Vercel config of the browser version (vercel.json, docs/deploy-vercel.md).
 
 The privacy promise of the browser build ("the document stays in the browser") is enforced
-by the Content-Security-Policy: the page may connect only to itself and to the Hugging Face
-hosts the model download goes through. These tests keep it that way: no analytics, no CDN,
-no wildcard, and the build really is the browser build.
+by the Content-Security-Policy: the page may connect only to itself and to Hugging Face, where
+the model download goes through. These tests keep it that way: no analytics, no CDN, no other
+origin, and the build really is the browser build.
 """
 
 from __future__ import annotations
@@ -14,13 +14,13 @@ import re
 from clause_xray.data import REPO_ROOT
 
 CONFIG = json.loads((REPO_ROOT / "vercel.json").read_text(encoding="utf-8"))
+# huggingface.co answers the model request with a redirect to a CDN host that changes by
+# region and over time (2026-12-20: us.aws.cdn.hf.co; earlier cdn-lfs*.hf.co, cas-bridge.xethub
+# .hf.co), so subdomains of Hugging Face's two domains are allowed, and nothing else.
 HF_HOSTS = {
     "https://huggingface.co",
-    "https://cdn-lfs.huggingface.co",
-    "https://cdn-lfs.hf.co",
-    "https://cdn-lfs-us-1.hf.co",
-    "https://cdn-lfs-eu-1.hf.co",
-    "https://cas-bridge.xethub.hf.co",
+    "https://*.huggingface.co",
+    "https://*.hf.co",
 }
 
 
@@ -49,7 +49,9 @@ def test_csp_allows_only_this_site_and_the_model_download():
     assert csp["script-src"] == ["'self'", "'wasm-unsafe-eval'"]
     assert csp["worker-src"] == ["'self'"]
     assert csp["frame-ancestors"] == ["'none'"] and csp["object-src"] == ["'none'"]
-    assert not any("*" in v for values in csp.values() for v in values)
+    # The only wildcards: subdomains of Hugging Face's own domains, in connect-src.
+    wild = {v for values in csp.values() for v in values if "*" in v}
+    assert wild == {"https://*.huggingface.co", "https://*.hf.co"}
 
 
 def test_no_analytics_or_tracking():
