@@ -45,3 +45,7 @@ data/collected/
 
 # Merged AGB-DE + collected dataset and its datasheet (built by `clause-xray build-merged`)
 data/merged/
+
+# Frontend (frontend/): dependencies and the build output (built locally with npm run build)
+frontend/node_modules/
+frontend/dist/

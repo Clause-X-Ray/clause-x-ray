@@ -1,0 +1,27 @@
+/* The few styles Mantine props do not cover. No effects: no shadows, gradients or glow. */
+
+/* Clause text keeps the line breaks of list items inside a paragraph. */
+.clause-text {
+  white-space: pre-line;
+}
+
+/* Clauses are clickable to show details; the cursor says so, nothing else changes. */
+.clause {
+  cursor: pointer;
+  scroll-margin-top: 80px; /* below the fixed header when jumped to */
+}
+
+/* The clause jumped to or opened gets a plain left rule in the primary color. */
+.clause[data-selected="true"] {
+  border-left: 3px solid var(--mantine-primary-color-filled);
+}
+
+/* The overview stays in view while the document scrolls (wide screens only). */
+@media (min-width: 62em) {
+  .overview {
+    position: sticky;
+    top: 76px;
+    max-height: calc(100vh - 92px);
+    overflow-y: auto;
+  }
+}
