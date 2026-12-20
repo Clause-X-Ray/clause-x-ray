@@ -1,0 +1,170 @@
+# Windows desktop build: tests, PyInstaller app folder, portable zip, installer, checksums.
+#
+# Triggered by a version tag (v0.2.0, ...) or by hand. The whole release is built here from
+# the repository, on GitHub-hosted runners only: SignPath Foundation requires verifiable
+# builds for signing open-source projects (docs/code-signing-policy.md).
+#
+# Current state: UNSIGNED, for testing only. The results are uploaded as workflow artifacts
+# (kept 14 days), not attached to a GitHub release. The Windows app is published only
+# signed (user decision 2026-12-20); signing and the release upload below stay disabled
+# until the SignPath Foundation application is approved. Order once enabled:
+#   1. build the app folder, 2. sign the exes in it (SignPath), 3. zip + installer from the
+#   signed folder, 4. sign the installer (SignPath), 5. SHA-256 checksums of the final files,
+#   6. attach zip, installer and SHA256SUMS.txt to the GitHub release.
+#
+# Actions are pinned to commit SHAs (tag in the comment; checked with git ls-remote).
+
+name: release-windows
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-windows-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # windows-latest is Windows Server 2025 today; pinned so an image switch is a deliberate
+    # change. Inno Setup 6.7.1 is preinstalled on this image (actions/runner-images,
+    # images/windows/Windows2025-Readme.md, image 20261213); the step below installs a
+    # pinned version only if it is missing.
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      PYTHONUTF8: "1"
+      UV_FROZEN: "1"
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv and Python 3.12
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Tests (incl. ONNX export and offline self-test with a tiny model)
+        run: uv run --group app --group encoder --group export --group desktop pytest -q
+
+      - name: Lint
+        run: uv run ruff check src tests scripts
+
+      - name: Fetch the int8 ONNX model (pinned Hub revision, SHA-256 checked)
+        # Repo, revision and checksums: packaging/windows/model-source.json. Fails with a
+        # clear message while that file still has placeholders.
+        run: uv run python scripts/fetch_release_model.py --out models/release-onnx
+
+      - name: Build the app folder (frontend, PyInstaller, licences, self-test)
+        run: >-
+          uv run --no-default-groups --group app --group desktop --group build
+          python scripts/build_desktop.py --stage app --model-dir models/release-onnx
+
+      # ------------------------------------------------------------------------------
+      # Signing the exe(s) in the app folder: DISABLED until SignPath approves the project.
+      # Action and inputs: https://docs.signpath.io/trusted-build-systems/github
+      # (signpath/github-action-submit-signing-request, v3.3 = f6fab669...). Needs the
+      # repository secret SIGNPATH_API_TOKEN (a SignPath submitter token) and the
+      # placeholders below. The artifact configuration in SignPath decides which files in
+      # the uploaded folder are signed (the "Clause X-ray.exe").
+      # ------------------------------------------------------------------------------
+      # - name: Upload the unsigned app folder for signing
+      #   id: upload-unsigned
+      #   uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      #   with:
+      #     name: app-folder-unsigned
+      #     path: build/desktop/clause-x-ray-*-windows-x64/
+      #
+      # - name: Sign the exe(s) with SignPath
+      #   uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+      #   with:
+      #     api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+      #     organization-id: "REPLACE-ME-signpath-organization-id"
+      #     project-slug: "clause-x-ray"
+      #     signing-policy-slug: "release-signing"
+      #     artifact-configuration-slug: "app-folder"
+      #     github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+      #     wait-for-completion: true
+      #     output-artifact-directory: build/desktop/signed-app
+      #
+      # - name: Replace the app folder with the signed one
+      #   shell: pwsh
+      #   run: |
+      #     $dir = Get-ChildItem build/desktop -Directory -Filter "clause-x-ray-*-windows-x64" | Select-Object -First 1
+      #     Remove-Item -Recurse -Force $dir.FullName
+      #     Move-Item build/desktop/signed-app $dir.FullName
+
+      - name: Make sure Inno Setup is there
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            Write-Host "Inno Setup not preinstalled on this image: installing a pinned version"
+            choco install innosetup --version 6.7.1 --yes --no-progress
+          }
+          & $iscc /? | Select-Object -First 1
+
+      - name: Zip and installer
+        run: >-
+          uv run --no-default-groups --group app --group desktop --group build
+          python scripts/build_desktop.py --stage package
+
+      # - name: Upload the unsigned installer for signing
+      #   id: upload-installer
+      #   uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      #   with:
+      #     name: installer-unsigned
+      #     path: dist/*-setup.exe
+      #
+      # - name: Sign the installer with SignPath
+      #   uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+      #   with:
+      #     api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+      #     organization-id: "REPLACE-ME-signpath-organization-id"
+      #     project-slug: "clause-x-ray"
+      #     signing-policy-slug: "release-signing"
+      #     artifact-configuration-slug: "installer"
+      #     github-artifact-id: ${{ steps.upload-installer.outputs.artifact-id }}
+      #     wait-for-completion: true
+      #     output-artifact-directory: dist
+
+      - name: SHA-256 checksums of the final files
+        run: >-
+          uv run --no-default-groups --group app --group desktop --group build
+          python scripts/build_desktop.py --stage checksums
+
+      - name: Upload the build (unsigned, for testing only)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: clause-x-ray-windows-x64-unsigned
+          path: |
+            dist/*.zip
+            dist/*-setup.exe
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      # Publishing: DISABLED until signing is enabled. No unsigned desktop release is
+      # published. When enabling, also set `permissions: contents: write` for this job.
+      # - name: Attach to the GitHub release
+      #   if: startsWith(github.ref, 'refs/tags/v')
+      #   uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
+      #   with:
+      #     draft: true
+      #     files: |
+      #       dist/*.zip
+      #       dist/*-setup.exe
+      #       dist/SHA256SUMS.txt

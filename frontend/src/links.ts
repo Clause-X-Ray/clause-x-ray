@@ -13,3 +13,7 @@ export const WEBSITE_URL = "https://omartra.de";
 export const WEBSITE_LABEL = "omartra.de";
 // The dataset the model was trained on (Braun and Matthes, ACL 2024, CC-BY-SA 4.0).
 export const AGB_DE_URL = "https://github.com/DaBr01/AGB-DE";
+// The Windows desktop app (docs/app-plan.md step 4) as a GitHub release asset. null until the
+// first signed release exists; then the download page can link to it. Set it to the asset URL
+// of that release (.../releases/download/v<version>/clause-x-ray-<version>-windows-x64.zip).
+export const WINDOWS_RELEASE_URL: string | null = null;

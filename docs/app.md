@@ -50,6 +50,91 @@ Options: `--port` (default 8000), `--host` (default `127.0.0.1`, this computer o
 
 **Consent in the hosted version.** In `hosted` mode (the planned Hugging Face Space) the start screen first shows a dialog (`frontend/src/ConsentDialog.tsx`): running the app locally is faster and fully private (today via the GitHub instructions, later as a desktop app), and this web version sends the document to a Hugging Face server, so continuing means agreeing to Hugging Face's [terms of service](https://huggingface.co/terms-of-service) and [privacy policy](https://huggingface.co/privacy). Buttons: "Zustimmen und fortfahren" and "Lokal ausführen" (to the download page). Until the user agrees, upload and paste are disabled and a line offers to open the dialog again; Escape or a click outside only closes it. Consent is stored per browser in `localStorage` under a versioned key (`frontend/src/consent.ts`): raise `CONSENT_VERSION` when the text changes in a way users must see again. If storage is blocked, the dialog asks again on the next visit. Local mode never shows it.
 
+## Desktop app (Windows)
+
+The same app in its own window, without Docker, Python or a browser: a folder with `Clause X-ray.exe`, the model and the built frontend. Plan step 4 ([app-plan.md](app-plan.md)). **Not released yet:** the Windows app is published only once it can be code-signed (SignPath Foundation, see [code-signing-policy.md](code-signing-policy.md)).
+
+**How it works.** `Clause X-ray.exe` starts the FastAPI backend in its own process (uvicorn in a thread, on `127.0.0.1` and a random free port) and shows it in a native window (pywebview, drawn by Microsoft Edge WebView2). The model runs with onnxruntime as an int8 ONNX export of the fine-tuned gbert (no PyTorch in the app). Closing the window stops the server. The deployment mode is always `local`. Code: `src/clause_xray/desktop.py`, `src/clause_xray/netguard.py`, `src/clause_xray/onnx_export.py`, `packaging/windows/`, `scripts/build_desktop.py`.
+
+**System requirements.**
+
+- Windows 10 or 11, 64-bit (x64). Windows on ARM is not built.
+- Microsoft Edge WebView2 Runtime. It is part of Windows 11 and of current Windows 10 installations. If it is missing, the app opens the same local page in the default browser instead and shows a small dialog; closing the dialog stops the app. Installing the WebView2 Runtime from Microsoft brings back the app window.
+- About 1 GB of free RAM while a document is classified (estimate for the int8 model; to be measured with the real model, see the release checklist), and about 300 MB of disk space (estimate, see below).
+- No internet connection, no administrator rights (the installer installs per user).
+
+**Offline.** The app makes no requests to other computers:
+
+- a network guard (`netguard.py`) is installed first in the app's process; it allows loopback (`127.0.0.1`, `::1`, `localhost`) only, blocks every other connection and DNS lookup, and logs and counts any attempt;
+- no telemetry, no update check, no crash reporter; onnxruntime's telemetry events are switched off; `HF_HUB_OFFLINE`, `TRANSFORMERS_OFFLINE` and `HF_HUB_DISABLE_TELEMETRY` are set;
+- the page is limited to the local server by the Content-Security-Policy (no fonts, scripts or images from elsewhere), and the WebView2 browser process is started with Chromium's switches against background networking;
+- `tests/test_desktop.py` starts the app as packaged (ONNX model, in-process server, real HTTP) with the guard on and an independent spy on every connection attempt, classifies a sample and checks that no external connection was attempted; `Clause X-ray.exe --self-test` does the same in the built app and logs the measured number ("external connection attempts: 0").
+
+Limits of the guard: it covers the app's Python process. The WebView2 runtime runs in separate Microsoft processes and is kept up to date by Windows itself, outside the app. A library that connected through asyncio's Windows event loop to a literal IP address would bypass the `socket` patch; nothing in the app does that, and the test would show it as a failed classification only if it were needed for the result.
+
+**Privacy in the wrapper.** Logs go to `%LOCALAPPDATA%\Clause X-ray\logs\` (the last 10 starts) and contain counts, timings and error types only, never document text or file names; uncaught errors are logged by type and place, never by message. The WebView runs in private mode (no cookies, cache or storage kept between sessions; its profile folder is `%LOCALAPPDATA%\Clause X-ray\webview\`), and API answers carry `Cache-Control: no-store`. Uninstalling removes that folder.
+
+### Run from source
+
+```bash
+uv sync --group app --group encoder --group export --group desktop
+uv run --group app --group encoder --group export --group desktop clause-xray export-onnx   # once, writes models/gbert-base-seed43-onnx/
+cd frontend && npm ci && npm run build && cd ..
+uv run --group app --group desktop clause-xray desktop --model-dir models/gbert-base-seed43-onnx
+```
+
+`clause-xray desktop --self-test` classifies a sample without a window and exits (0 = passed). `--browser` opens the default browser instead of the window. `clause-xray serve --backend onnx --model-dir models/gbert-base-seed43-onnx` serves the ONNX model in the normal browser setup.
+
+### Build
+
+On Windows x64, with Node.js installed:
+
+```bash
+uv run --no-default-groups --group app --group desktop --group build python scripts/build_desktop.py
+```
+
+It builds the frontend (`npm ci`, `npm run build`), the app folder with PyInstaller (one-folder, `packaging/windows/clause_x_ray.spec`), collects the licence files, runs the packaged app's `--self-test` (the build fails if it fails), zips the folder and, if Inno Setup 6 is installed, builds the installer; otherwise that step is skipped with a message. Output:
+
+| File | What |
+|---|---|
+| `build/desktop/clause-x-ray-<version>-windows-x64/` | the app folder (`Clause X-ray.exe`, `_internal/` with Python, libraries, `model/`, `frontend/`, licence files) |
+| `dist/clause-x-ray-<version>-windows-x64.zip` | portable release: unzip anywhere, start `Clause X-ray.exe` |
+| `dist/clause-x-ray-<version>-windows-x64-setup.exe` | installer (only with Inno Setup 6), per user, no administrator rights |
+| `dist/SHA256SUMS.txt` | SHA-256 of the files above |
+
+`--stage app|package|checksums` runs one part (CI signs the exe between `app` and `package`); `--skip-frontend` uses an existing `frontend/dist`; `--model-dir` points to another export. Build outputs are gitignored. The GitHub Actions workflow `.github/workflows/release-windows.yml` runs the same steps on a clean runner, with the model downloaded from a pinned Hugging Face Hub revision (`packaging/windows/model-source.json`, SHA-256 checked).
+
+**Why one folder, not one exe:** a one-file build unpacks itself to a temp folder on every start (slow) and that pattern is a frequent antivirus false positive. UPX compression is off for the same reason.
+
+**Size and start time** (measured 2026-12-20 on the development laptop, Intel U300, with a tiny test model; the real model adds its own size):
+
+| | Tiny test model (measured) | Real int8 gbert (estimate) |
+|---|---|---|
+| App folder | 142 MB | about 250 MB (142 MB + the int8 model, about 110 MB) |
+| Zip | 57 MB | about 150 MB (int8 weights compress poorly) |
+| Start until the window loads the app (3 starts) | 2.2 s, 3.0 s, 6.9 s | a little longer: loading the int8 model takes about 1-2 s more (estimate) |
+| RAM of the app process (without the WebView2 processes) | 193 MB | about 500-700 MB (estimate) |
+| `--self-test` (start, load, classify, stop) | 6.5 s | measure |
+
+The model loads and the server starts in a background thread while the window and WebView2 come up, so a cold start is mostly WebView2's own start-up. "Ready" is logged when the window is told to load the app; the first paint follows a moment later.
+
+### Release checklist (Windows)
+
+The Windows app is released **signed only** (user decision 2026-12-20): v0.1.0 ships without a desktop download; the first desktop release follows once SignPath Foundation has approved the project.
+
+Prerequisites for signing: the repository is public; the code has an OSI-approved licence (Apache-2.0, decided; `LICENSE` file still to be added); the build is fully automated on GitHub-hosted runners (the workflow above); MFA on GitHub and SignPath for every team member; the application to the SignPath Foundation; [code-signing-policy.md](code-signing-policy.md) linked as "Code signing policy" from the README and the download page.
+
+1. **Export:** `uv run --group app --group encoder --group export --group desktop clause-xray export-onnx` (fp32 + int8 into `models/gbert-base-seed43-onnx/`, with `export.json`).
+2. **Evaluate:** `uv run --group app --group encoder --group export --group desktop clause-xray eval-onnx` on the AGB-DE test split; check the table in `reports/onnx_comparison.csv` (accuracy, macro-F1, agreement with PyTorch, max. probability difference, ms per clause, model size). Record it in `docs/results.md`. Release only if int8 stays close to PyTorch (agreement and macro-F1); otherwise ship fp32 and note why.
+3. **Publish the model** (int8 folder) on the Hugging Face Hub with a model card (CC BY-SA 4.0, AGB-DE attribution); pin repo, commit hash and the SHA-256 of each file in `packaging/windows/model-source.json`.
+4. **Build** with the workflow (tag `v<version>`), or locally with `scripts/build_desktop.py`. The packaged self-test must pass.
+5. **Sign** (once approved): enable the SignPath steps in the workflow; approve the signing requests in SignPath (exe, then installer). Windows will show SignPath Foundation as the publisher.
+6. **Smoke test on a clean Windows user account** (a new local user or a fresh VM, no Python, no Node): unzip and start; install and start; classify a real shop AGB (paste and PDF upload); check the window title shows the version; check no firewall prompt appears; `Clause X-ray.exe --self-test` and the log in `%LOCALAPPDATA%\Clause X-ray\logs\` say "external connection attempts: 0"; uninstall removes the app and its app-data folder. Also start once without network (flight mode). Measure start time and RAM with the real model and update the table above.
+7. **SmartScreen:** until the signature has built up reputation, Windows SmartScreen may still warn on first start ("Windows protected your PC"). Unsigned builds always get this warning; this is why no unsigned build is published.
+8. **Checksums:** publish `SHA256SUMS.txt` with the release (computed after signing, over the final files) and mention how to check it (`Get-FileHash <file> -Algorithm SHA256`).
+9. **Licences in the release:** `LICENSE.txt` (code, Apache-2.0), `MODEL-AND-DATA-LICENSE.txt` (model and data, CC BY-SA 4.0 because of AGB-DE), `THIRD-PARTY-NOTICES.txt` and `licenses/third-party/` (generated by the build from the bundled Python packages, the frontend's npm packages and the Python runtime). Review the components the build lists without a licence file and add their licence texts by hand.
+10. **Download page:** set `WINDOWS_RELEASE_URL` in `frontend/src/links.ts` to the release asset; link "Code signing policy".
+
 ## Development setup
 
 Two terminals: the API with the real model, and the Vite dev server with hot reload, which forwards `/api` to port 8000.
@@ -68,6 +153,7 @@ Checks:
 
 ```bash
 uv run --group app pytest -q      # backend tests use a fake classifier, no model needed
+uv run --group app --group encoder --group export --group desktop pytest -q   # plus ONNX/desktop tests (tiny model)
 uv run ruff check src tests
 cd frontend && npm run build      # type-check (tsc) and production build
 ```
@@ -95,7 +181,10 @@ cd frontend && npm run build      # type-check (tsc) and production build
 | Part | Path |
 |---|---|
 | Topic groups, "Read first", completeness list | `src/clause_xray/app/topics.py` |
-| Model loaded once, inference | `src/clause_xray/app/classifier.py` (reuses `finetune.load_model` and `_predict_proba`) |
+| Model loaded once, inference (PyTorch or ONNX) | `src/clause_xray/app/classifier.py` (PyTorch path reuses `finetune.load_model` and `_predict_proba`) |
+| ONNX export, int8 quantization, comparison | `src/clause_xray/onnx_export.py` |
+| Desktop app, network guard | `src/clause_xray/desktop.py`, `src/clause_xray/netguard.py` |
+| Desktop build, installer script | `scripts/build_desktop.py`, `packaging/windows/`, `.github/workflows/release-windows.yml` |
 | File to text, clauses, result | `src/clause_xray/app/analyse.py` |
 | Language check | `src/clause_xray/app/language.py` |
 | Scope check (threshold derivation) | `src/clause_xray/app/analyse.py` (`scope_warning`), `scripts/scope_threshold.py` |
@@ -107,4 +196,4 @@ cd frontend && npm run build      # type-check (tsc) and production build
 | Privacy statements per deployment mode, and the disclaimer | `frontend/src/privacy.tsx` |
 | External links (GitHub, contributing guide, omartra.de, AGB-DE) | `frontend/src/links.ts` |
 | Planned features list | `frontend/src/PlannedPage.tsx` (from app-plan.md and new-topics-plan.md) |
-| Tests | `tests/test_app.py` |
+| Tests | `tests/test_app.py`, `tests/test_desktop.py` |

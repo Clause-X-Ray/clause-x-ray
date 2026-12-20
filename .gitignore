@@ -49,3 +49,12 @@ data/merged/
 # Frontend (frontend/): dependencies and the build output (built locally with npm run build)
 frontend/node_modules/
 frontend/dist/
+
+# Desktop build (scripts/build_desktop.py): PyInstaller work and output folders, the release
+# zip, installer and checksums. Built locally or in CI, never committed.
+/build/
+/dist/
+*.zip
+*.exe
+*.msi
+SHA256SUMS*.txt

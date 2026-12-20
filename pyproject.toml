@@ -30,8 +30,17 @@ app = [
     "python-multipart>=0.0.37",
     "uvicorn>=0.58.0",
 ]
+build = [
+    "pillow>=13.0.0",
+    "pyinstaller>=6.22.3",
+]
 collect = [
     "trafilatura>=2.4.0",
+]
+desktop = [
+    "onnxruntime>=1.32.0",
+    "pywebview>=6.2.1",
+    "tokenizers>=0.23.3",
 ]
 dev = [
     "httpx2>=2.18.1",
@@ -41,6 +50,10 @@ dev = [
 encoder = [
     "torch>=2.4",
     "transformers>=5",
+]
+export = [
+    "onnx>=1.24.0",
+    "onnxscript>=0.7.2",
 ]
 judge = [
     "google-genai>=3.2",
