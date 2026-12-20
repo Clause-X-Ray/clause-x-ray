@@ -31,7 +31,13 @@ again the next day. ``label --estimate`` only counts and estimates, without the 
 always covers all shops there, ``--set train|test`` needs ``--labels-out``.
 
 ``serve`` runs the local app (``clause_xray.app``, see docs/app.md): it loads the fine-tuned
-model once and serves the API and the built frontend on http://127.0.0.1:8000.
+model once and serves the API and the built frontend on http://127.0.0.1:8000. ``serve --backend
+onnx`` (or ``CLAUSE_XRAY_BACKEND=onnx``) runs the exported ONNX model instead of PyTorch.
+
+``export-onnx`` exports the fine-tuned model to ONNX and quantizes it to int8 for the desktop
+app; ``eval-onnx`` compares PyTorch, ONNX fp32 and ONNX int8 on the AGB-DE test split (see
+``clause_xray.onnx_export``). ``desktop`` starts the desktop app from source
+(``clause_xray.desktop``; it has its own options and logs to the user's app-data folder).
 
 Progress goes to the terminal via logging; a full DEBUG log of every run is written to logs/.
 """
@@ -327,7 +333,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
         )
         return 1
     try:
-        model_dir = app_classifier.resolve_model_dir(args.model_dir)
+        backend = app_classifier.resolve_backend(args.backend)
+        model_dir = app_classifier.resolve_model_dir(args.model_dir, backend=backend)
         # Checked before the model loads: a wrong mode fails in a second, not after it.
         deployment = server.resolve_deployment()
     except (FileNotFoundError, ValueError) as e:
@@ -351,8 +358,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
             args.host,
         )
 
-    with step(f"Load model from {model_dir}"):
-        clf = app_classifier.GbertClassifier(model_dir)
+    with step(f"Load model from {model_dir} ({backend})"):
+        clf = app_classifier.load_classifier(model_dir, backend=backend)
     log.info("Model %s on %s, %d topics", clf.name, clf.device, len(clf.labels))
     app = server.create_app(clf, static_dir=server.FRONTEND_DIST, deployment=deployment)
     if (server.FRONTEND_DIST / "index.html").is_file():
@@ -377,7 +384,55 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_export_onnx(args: argparse.Namespace) -> int:
+    from clause_xray import onnx_export
+    from clause_xray.app.classifier import resolve_model_dir
+
+    try:
+        model_dir = resolve_model_dir(args.model_dir, backend="torch")
+    except FileNotFoundError as e:
+        log.error("%s", e)
+        return 1
+    out = Path(args.out) if args.out else onnx_export.DEFAULT_ONNX_DIR
+    onnx_export.export(model_dir, out, quantize=not args.no_quantize, opset=args.opset)
+    log.info("Wrote %s; next: clause-xray eval-onnx --onnx-dir %s", out, out)
+    return 0
+
+
+def cmd_eval_onnx(args: argparse.Namespace) -> int:
+    from clause_xray import onnx_export
+    from clause_xray.app.classifier import resolve_model_dir
+    from clause_xray.finetune import prepare_data
+
+    try:
+        model_dir = resolve_model_dir(args.model_dir, backend="torch")
+        onnx_dir = resolve_model_dir(args.onnx_dir or onnx_export.DEFAULT_ONNX_DIR, backend="onnx")
+    except FileNotFoundError as e:
+        log.error("%s", e)
+        return 1
+    with step("Load the AGB-DE test split"):
+        test = prepare_data()
+        test = test[test["is_test"]]
+        if args.limit:
+            test = test.head(args.limit)
+    log.info("%d test clauses", len(test))
+    table = onnx_export.compare_backends(model_dir, onnx_dir, list(test["input_text"]), list(test["label"]))
+    log.info("PyTorch vs ONNX on the AGB-DE test split:\n%s", table.to_string())
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    table.to_csv(out)
+    log.info("Wrote %s", out)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ["desktop"]:
+        # The desktop app sets up its own logging (to the user's app-data folder) and has
+        # its own options, exactly as in the packaged build.
+        from clause_xray.desktop import main as desktop_main
+
+        return desktop_main(argv[1:])
     p = argparse.ArgumentParser(
         prog="clause-xray",
         description="Clause X-ray: German AGB clause topic classifier.",
@@ -546,7 +601,28 @@ def main(argv: list[str] | None = None) -> int:
         help="address to listen on (default 127.0.0.1: this computer only)",
     )
     sv.add_argument("--port", type=int, default=8000, help="port (default 8000)")
+    sv.add_argument(
+        "--backend",
+        choices=["torch", "onnx"],
+        default=None,
+        help="torch (default, $CLAUSE_XRAY_BACKEND) or onnx (folder from export-onnx)",
+    )
     sv.set_defaults(func=cmd_serve)
+
+    ex = sub.add_parser("export-onnx", help="export the fine-tuned model to ONNX fp32 + int8")
+    ex.add_argument("--model-dir", type=Path, default=None,
+                    help="fine-tuned model (default: $CLAUSE_XRAY_MODEL_DIR, else models/gbert-base-seed43)")
+    ex.add_argument("--out", type=Path, default=None, help="output folder (default models/gbert-base-seed43-onnx)")
+    ex.add_argument("--opset", type=int, default=17, help="ONNX opset (default 17)")
+    ex.add_argument("--no-quantize", action="store_true", help="fp32 only, no int8 model")
+    ex.set_defaults(func=cmd_export_onnx)
+
+    ev = sub.add_parser("eval-onnx", help="compare PyTorch, ONNX fp32 and int8 on the AGB-DE test split")
+    ev.add_argument("--model-dir", type=Path, default=None, help="fine-tuned PyTorch model (as for serve)")
+    ev.add_argument("--onnx-dir", type=Path, default=None, help="folder from export-onnx")
+    ev.add_argument("--limit", type=int, default=None, help="first N test clauses only (quick check)")
+    ev.add_argument("--out", type=Path, default=Path("reports/onnx_comparison.csv"), help="table as CSV")
+    ev.set_defaults(func=cmd_eval_onnx)
 
     args = p.parse_args(argv)
     log_path = setup_logging(

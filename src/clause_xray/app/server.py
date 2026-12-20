@@ -242,6 +242,10 @@ def create_app(
                 status_code=500,
             )
         response.headers.update(SECURITY_HEADERS)
+        if request.url.path.startswith("/api/"):
+            # API answers contain the document's clauses: no browser or WebView cache may
+            # keep them on disk.
+            response.headers["Cache-Control"] = "no-store"
         return response
 
     @app.exception_handler(InputError)
