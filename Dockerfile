@@ -70,3 +70,30 @@ USER app
 
 EXPOSE 8000
 CMD ["clause-xray", "serve", "--host", "0.0.0.0", "--port", "8000", "--model-dir", "/models/gbert-base-seed43"]
+
+
+# Hugging Face Space (docs/deploy-hf-space.md): the same app, public, in "hosted" mode.
+#
+# This is the LAST stage on purpose: a Docker Space builds the default target, which is the
+# last stage. compose.yaml builds `target: app` explicitly, so local runs are unchanged.
+#
+# Unlike the local image, the model is baked in: a Space has no folder to mount. It is
+# downloaded from the public model repo at build time (the only moment the network is used),
+# then HF_HUB_OFFLINE=1 from the app stage applies again at run time. MODEL_REVISION can be
+# pinned to a commit of the model repo through a Space variable (Spaces pass variables to the
+# build as build args), so a model update is a deliberate change, not a side effect.
+FROM app AS space
+ARG MODEL_REPO=agbxray/gbert-base-agb
+ARG MODEL_REVISION=main
+USER root
+RUN HF_HUB_OFFLINE=0 python -c "import sys; from huggingface_hub import snapshot_download; \
+snapshot_download(repo_id=sys.argv[1], revision=sys.argv[2], local_dir='/models/gbert-base-agb', \
+allow_patterns=['config.json', 'model.safetensors', 'tokenizer.json', 'tokenizer_config.json'])" \
+    "$MODEL_REPO" "$MODEL_REVISION" \
+ && chmod -R a+rX /models
+# Spaces run the container as uid 1000, which is the `app` user created above.
+USER app
+ENV CLAUSE_XRAY_DEPLOYMENT=hosted
+# 7860 is the port a Docker Space expects (app_port in the Space README).
+EXPOSE 7860
+CMD ["clause-xray", "serve", "--host", "0.0.0.0", "--port", "7860", "--model-dir", "/models/gbert-base-agb"]
