@@ -9,6 +9,7 @@ Needs the dependency groups app, encoder, export and desktop; skipped otherwise.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -49,7 +50,13 @@ def tiny_dirs(tmp_path_factory) -> tuple[Path, Path]:
     base = tmp_path_factory.mktemp("tiny")
     torch_dir = make_tiny_bert(base / "torch")
     onnx_dir = base / "onnx"
-    onnx_export.export(torch_dir, onnx_dir)
+    # Run from an empty folder: the export must not leave files in the working directory
+    # (onnxruntime's quantization pre-processing once left "<uuid>.data" files there).
+    cwd = base / "cwd"
+    cwd.mkdir()
+    with contextlib.chdir(cwd):
+        onnx_export.export(torch_dir, onnx_dir)
+    assert list(cwd.iterdir()) == []
     return torch_dir, onnx_dir
 
 

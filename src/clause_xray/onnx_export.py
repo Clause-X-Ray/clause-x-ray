@@ -21,10 +21,12 @@ faster, a small accuracy cost that ``eval-onnx`` measures instead of assuming.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import logging
 import shutil
+import tempfile
 import time
 from pathlib import Path
 
@@ -112,27 +114,32 @@ def quantize_int8(fp32_path: Path, out_path: Path) -> None:
     """Dynamic int8 quantization of the weights (MatMul/Gemm and the embedding lookups).
 
     ``quant_pre_process`` first runs shape inference and graph optimizations, which onnxruntime
-    recommends before quantizing; it writes a temporary file that is removed afterwards.
+    recommends before quantizing; its output is a temporary file, removed afterwards.
     """
     from onnxruntime.quantization import QuantType, quantize_dynamic
     from onnxruntime.quantization.shape_inference import quant_pre_process
 
-    pre = out_path.with_name(out_path.stem + ".pre.onnx")
-    try:
-        # Symbolic shape inference does not complete on exported BERTs (dynamic sequence
-        # axis through the attention reshapes); ONNX shape inference and the graph
-        # optimizations still run.
-        quant_pre_process(str(fp32_path), str(pre), skip_symbolic_shape=True)
-        source = pre
-    except Exception as e:  # noqa: BLE001 - pre-processing is an optimization, not required
-        log.warning("Pre-processing before quantization failed (%s: %s); quantizing the raw graph",
-                    type(e).__name__, e)
-        source = fp32_path
-    try:
+    fp32_path, out_path = Path(fp32_path).resolve(), Path(out_path).resolve()
+    # Both steps run inside a temporary working directory: when pre-processing fails half
+    # way, onnxruntime leaves intermediate weight files ("<uuid>.data", as large as the
+    # model) in the current directory. Seen once in the repo root (docs/errors-and-fixes.md).
+    with (
+        tempfile.TemporaryDirectory(prefix="clause-xray-quant-", ignore_cleanup_errors=True) as tmp,
+        contextlib.chdir(tmp),
+    ):
+        pre = Path(tmp) / "model.pre.onnx"
+        try:
+            # Symbolic shape inference does not complete on exported BERTs (dynamic sequence
+            # axis through the attention reshapes); ONNX shape inference and the graph
+            # optimizations still run.
+            quant_pre_process(str(fp32_path), str(pre), skip_symbolic_shape=True)
+            source = pre
+        except Exception as e:  # noqa: BLE001 - pre-processing is an optimization, not required
+            log.warning("Pre-processing before quantization failed (%s: %s); quantizing the raw graph",
+                        type(e).__name__, e)
+            source = fp32_path
         # QInt8 weights: the fast path for onnxruntime's CPU kernels on x64 (VNNI).
         quantize_dynamic(str(source), str(out_path), weight_type=QuantType.QInt8)
-    finally:
-        pre.unlink(missing_ok=True)
 
 
 def export(model_dir: Path | str, out_dir: Path | str, quantize: bool = True, opset: int = OPSET) -> dict:
