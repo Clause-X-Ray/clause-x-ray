@@ -20,6 +20,14 @@ Newest entries on top. Copy the template below for each new entry.
 
 <!-- Entries go below this line -->
 
+### 2026-12-20: Gemma 3 cannot use the usual float16 GPU stacks on a Colab T4
+
+- **Area:** setup
+- **Symptom:** while choosing how to run Gemma 3 12B in 4 bits on the free Colab T4 for the second labeller (notebook 07), the obvious stacks turned out to be unreliable there: reports of empty or unstable Gemma 3 output in float16 with transformers ([#36822](https://github.com/huggingface/transformers/issues/36822)) and vLLM on a T4 ([vLLM forum](https://discuss.vllm.ai/t/gemma3-on-a-t4-gpu/643)). Nothing was run; found before building.
+- **Cause:** Gemma 3's activations exceed float16's maximum (65504) and become infinite ([Unsloth](https://unsloth.ai/blog/gemma3)); the T4 (Turing) has no bfloat16, and float32 does not fit a 12B model in 15 GB.
+- **Fix:** llama.cpp (`llama-cpp-python` 0.3.37, prebuilt CUDA wheel) with Google's quantisation-aware-trained Q4_0 GGUF: integer kernels for the 4-bit weights, float32 activations, a JSON-schema grammar for the answer, and KV-cache reuse for the shared prompt prefix (`clause_xray.local_llm`). The pilot in notebook 07 checks the error rate before the full run.
+- **Lesson:** check a model's numeric format against the GPU before picking an inference stack; "4-bit" says nothing about the dtype of the activations.
+
 ### 2026-12-20: Labeller review: daily quota as errors, subset overwrite, stale answers, cap only in the notebook
 
 - **Area:** API | data

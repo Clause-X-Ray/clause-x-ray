@@ -28,6 +28,11 @@ Where they agree the label is safe to train on. Where they disagree the clause i
 file; it trains only when the LLM is highly confident that it belongs to one of the 22 existing
 topics (a keyword false hit, used as a hard negative), otherwise it stays out of training.
 
+Second labeller: step 3 can also run on Colab with Gemma 3 12B (``clause_xray.local_llm`` and
+notebook 07). The selection and the keyword tags stay here and are exported; only the LLM step
+moves. Both labellers build their prompt with ``prompt_parts`` and write the same answers CSV
+format, so ``combine`` works on either file.
+
 Caveat for every result: the test labels come from the same LLM. Test scores therefore measure
 agreement with this labeller, not with human experts. The codebook rules in the prompt were also
 partly written from reading test-shop clauses, so agreement on the test shops may be slightly
@@ -345,6 +350,36 @@ def user_message(text: str) -> str:
     return f"<clause>\n{text}\n</clause>"
 
 
+def prompt_parts(text: str) -> tuple[str, str]:
+    """The one place where a labelling prompt is built: ``(instructions, user turn)`` for a clause.
+
+    Every labeller uses it, so the Gemini API and the Gemma notebook (``clause_xray.local_llm``)
+    ask exactly the same question. Models with a system role (Gemini) send the instructions as the
+    system prompt; models without one use ``single_turn_prompt``."""
+    return system_instruction(), user_message(text)
+
+
+def single_turn_prompt(text: str) -> str:
+    """Instructions and clause as ONE user turn, for chat templates without a system role.
+
+    Gemma 3's chat template has only ``user`` and ``model`` turns; its own template handles a
+    system message by pasting it in front of the first user message. We do the same here, in our
+    code and visibly, instead of relying on a template detail: instructions first, a blank line,
+    then the clause in its ``<clause>`` tags (the same text Gemini gets as system prompt + user turn).
+    """
+    instructions, user = prompt_parts(text)
+    return f"{instructions}\n\n{user}"
+
+
+def prompt_fingerprint() -> str:
+    """Short hash of the prompt alone (instructions, clause template, answer schema), without the
+    model or its settings. Names the answers files of local models (``local_llm``), so answers of
+    different models to the same prompt can be found and compared."""
+    instructions, user = prompt_parts("{clause}")
+    blob = json.dumps({"system": instructions, "user": user, "schema": response_schema()}, sort_keys=True)
+    return hashlib.sha1(blob.encode("utf-8")).hexdigest()[:10]
+
+
 def spec_fingerprint(model: str = MODEL) -> str:
     """Short hash of model + full prompt + schema + settings. Answers are reused only for the same one."""
     blob = json.dumps({"model": model, "config": generation_config(), "user": user_message("{clause}")}, sort_keys=True)
@@ -364,23 +399,28 @@ def _usage(res) -> tuple[int, int]:
     return int(tin), int(tout)
 
 
-def parse_answer(raw: str | None) -> dict:
+def parse_answer(raw: str | None, quote: bool = True) -> dict:
     """Read and check the model's JSON. Returns ``topic``, ``confidence``, ``reason``, or ``error``
     when the answer cannot be used: not JSON, or a topic or confidence outside the enums (the API
-    enforces the schema, but a wrong value must never become a label)."""
+    enforces the schema, but a wrong value must never become a label).
+
+    ``quote=False`` leaves the start of a broken answer out of the error message and gives its
+    length instead: a local model's broken answer can repeat the clause, and error messages are
+    logged (the Gemma notebook logs ids and lengths only, never text)."""
     if not raw:
         return {"error": "empty answer"}
+    shown = f"{raw[:80]!r}" if quote else f"{len(raw)} characters"
     try:
         data = json.loads(raw)
     except json.JSONDecodeError:
-        return {"error": f"not JSON: {raw[:80]!r}"}
+        return {"error": f"not JSON: {shown}"}
     if not isinstance(data, dict):
-        return {"error": f"not a JSON object: {raw[:80]!r}"}
+        return {"error": f"not a JSON object: {shown}"}
     topic, conf = data.get("topic"), data.get("confidence")
     if topic not in TOPICS:
-        return {"error": f"topic {topic!r} is not an option"}
+        return {"error": f"topic {topic!r} is not an option" if quote else "topic is not an option"}
     if conf not in CONFIDENCE:
-        return {"error": f"confidence {conf!r} is not an option"}
+        return {"error": f"confidence {conf!r} is not an option" if quote else "confidence is not an option"}
     # Cap the reason: it can quote the clause, and it only explains, it is never used as data.
     reason = " ".join(str(data.get("reason") or "").split())[:300]
     return {"topic": topic, "confidence": conf, "reason": reason}
@@ -389,8 +429,11 @@ def parse_answer(raw: str | None) -> dict:
 def label_one(client, text: str, model: str = MODEL, retries: int = 6, sleep=time.sleep) -> dict:
     """Ask the labeller about one clause. Returns ``topic``, ``confidence``, ``reason``,
     ``tokens`` (input), ``tokens_out``, or ``error``. Retry policy as in ``gemini.call_with_retry``."""
+    # The system prompt comes from prompt_parts via generation_config; the user turn is built
+    # here from the same function, so Gemini and the local models share one prompt.
+    _, user = prompt_parts(text)
     res, failed = call_with_retry(
-        lambda: client.models.generate_content(model=model, contents=user_message(text), config=generation_config()),
+        lambda: client.models.generate_content(model=model, contents=user, config=generation_config()),
         retries=retries, sleep=sleep, what="label request",
     )
     if failed:
@@ -455,7 +498,13 @@ def label_clauses(
 
 def read_answers(out_dir: Path, model: str = MODEL) -> pd.DataFrame:
     """The saved answers of the current prompt, last answer per id (empty if none)."""
-    path = answers_path(out_dir, model)
+    return read_answers_file(answers_path(out_dir, model))
+
+
+def read_answers_file(path: Path) -> pd.DataFrame:
+    """Answers from any answers CSV in the ``result_columns`` format (Gemini or a local model such
+    as Gemma on Colab), last answer per id; empty if the file is missing or empty."""
+    path = Path(path)
     if not path.exists() or path.stat().st_size == 0:
         return pd.DataFrame(columns=result_columns())
     return pd.read_csv(path, dtype={"id": str, "input_hash": str}).drop_duplicates("id", keep="last")
