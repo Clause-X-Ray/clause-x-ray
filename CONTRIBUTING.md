@@ -69,12 +69,42 @@ business; you are the author of what you submit and responsible for it.
 
 ## Code
 
-Setup (Python 3.12 via [uv](https://docs.astral.sh/uv/), Node.js for the frontend):
+### Recommended: run the app with Docker
+
+For working on the app, use Docker with the development override. You need no local PyTorch,
+everyone runs the same versions, and a code change does not need a rebuild:
 
 ```bash
-uv sync --group app --group encoder
-cd frontend && npm ci && cd ..
+# once: the model (see the README) and the frontend build
+uv run --group encoder hf download clause-x-ray/gbert-base-agb --local-dir models/gbert-base-seed43
+cd frontend && npm ci && npm run build && cd ..
+
+docker compose -f compose.yaml -f compose.dev.yaml up --build   # first time
+docker compose -f compose.yaml -f compose.dev.yaml up           # later
 ```
+
+Open http://localhost:8000. The override mounts `src/` and `frontend/dist` from your disk:
+
+- after a Python change: `docker compose restart app` (about 5 s, the model reloads);
+- after a frontend change: `cd frontend && npm run build`, then reload the page. For instant
+  hot reload, run `npm run dev` in `frontend/` (http://127.0.0.1:5173); it sends API calls to
+  the container;
+- rebuild the image (`docker compose build`) only after changing `pyproject.toml`, `uv.lock`
+  or `frontend/package-lock.json`.
+
+More in [docs/app.md](docs/app.md).
+
+### Tests and lint
+
+Tests and lint run on your machine with [uv](https://docs.astral.sh/uv/) (Python 3.12), not in
+the container. The tests use a fake model, so they do not need PyTorch:
+
+```bash
+uv sync --group app
+```
+
+Without Docker, the app itself also runs directly: `uv sync --group app --group encoder`,
+then `uv run --group app --group encoder clause-xray serve`.
 
 Before a pull request:
 
