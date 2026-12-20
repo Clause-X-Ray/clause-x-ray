@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 import time
 from pathlib import Path
@@ -37,6 +38,9 @@ from clause_xray import data, splits
 from clause_xray.log import setup_logging, step
 
 log = logging.getLogger("clause_xray.cli")
+
+# Set to 1 in the Dockerfile: `serve` runs in a container, where 0.0.0.0 is expected.
+IN_CONTAINER_ENV = "CLAUSE_XRAY_IN_CONTAINER"
 
 
 def cmd_download(args: argparse.Namespace) -> int:
@@ -209,7 +213,18 @@ def cmd_serve(args: argparse.Namespace) -> int:
     except FileNotFoundError as e:
         log.error("%s", e)
         return 1
-    if args.host not in ("127.0.0.1", "localhost", "::1"):
+    in_container = os.environ.get(IN_CONTAINER_ENV) == "1"
+    if in_container:
+        # Inside Docker the app must listen on 0.0.0.0 to be reachable through the published
+        # port; who can reach it is decided by the port mapping (compose.yaml publishes on
+        # 127.0.0.1 only), so the network warning below would be a false alarm.
+        log.info(
+            "Running in a container: listening on %s:%d inside it; the port is published by "
+            "Docker (compose.yaml: 127.0.0.1 only)",
+            args.host,
+            args.port,
+        )
+    elif args.host not in ("127.0.0.1", "localhost", "::1"):
         log.warning(
             "Listening on %s: other machines on the network can send documents to this app.",
             args.host,
@@ -234,7 +249,9 @@ def cmd_serve(args: argparse.Namespace) -> int:
     uv_log.handlers = list(ours.handlers)
     uv_log.setLevel(logging.INFO)
     uv_log.propagate = False
-    log.info("Open http://%s:%d in the browser (Ctrl+C stops the server)", args.host, args.port)
+    # 0.0.0.0 / :: are "all interfaces", not an address a browser can open.
+    browser_host = "localhost" if args.host in ("0.0.0.0", "::") or in_container else args.host
+    log.info("Open http://%s:%d in the browser (Ctrl+C stops the server)", browser_host, args.port)
     uvicorn.run(app, host=args.host, port=args.port, log_config=None, access_log=False)
     return 0
 

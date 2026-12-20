@@ -6,8 +6,9 @@
 .pytest_cache
 .ruff_cache
 
-# Secrets and private notes
+# Secrets and private notes (.env files in any folder, e.g. frontend/.env.local)
 .env
+**/.env*
 PROJECT-BRIEF.md
 PROGRESS.md
 CLAUDE*.md

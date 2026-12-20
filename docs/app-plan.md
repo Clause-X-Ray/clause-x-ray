@@ -23,7 +23,7 @@ The app is built in steps. Each step is small enough to review on its own, and l
 
 ## Stack
 
-- **Backend:** FastAPI in `src/clause_xray/app/` (Python, next to the model code). Serves the API and, in production, the built frontend. Started with `uv run --group app clause-xray serve`.
+- **Backend:** FastAPI in `src/clause_xray/app/` (Python, next to the model code). Serves the API and, in production, the built frontend. Started with `uv run --group app --group encoder clause-xray serve` (`encoder` brings PyTorch and transformers for the model).
 - **Model:** the fine-tuned gbert-base (`models/gbert-base-seed43/`, chosen by validation in notebook 03), loaded once at startup and run on CPU.
 - **Clause splitting:** `collect.extract.split_clauses`, the splitter already used for the collected AGB (titles from headings, one clause per paragraph, as in AGB-DE).
 - **Frontend:** React + TypeScript + Vite + [Mantine](https://mantine.dev) in `frontend/`. Mantine was chosen for a complete set of sober components (dropzone, tabs, badges, scroll areas) that need little custom styling.

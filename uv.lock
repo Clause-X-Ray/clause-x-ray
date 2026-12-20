@@ -359,7 +359,6 @@ dependencies = [
 [package.dev-dependencies]
 app = [
     { name = "fastapi" },
-    { name = "httpx2" },
     { name = "pypdf" },
     { name = "python-multipart" },
     { name = "uvicorn" },
@@ -368,6 +367,7 @@ collect = [
     { name = "trafilatura" },
 ]
 dev = [
+    { name = "httpx2" },
     { name = "pytest" },
     { name = "ruff" },
 ]
@@ -393,13 +393,13 @@ requires-dist = [
 [package.metadata.requires-dev]
 app = [
     { name = "fastapi", specifier = ">=0.168.3" },
-    { name = "httpx2", specifier = ">=2.18.1" },
     { name = "pypdf", specifier = ">=7.4.2" },
     { name = "python-multipart", specifier = ">=0.0.37" },
     { name = "uvicorn", specifier = ">=0.58.0" },
 ]
 collect = [{ name = "trafilatura", specifier = ">=2.4.0" }]
 dev = [
+    { name = "httpx2", specifier = ">=2.18.1" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "ruff", specifier = ">=0.17.8" },
 ]

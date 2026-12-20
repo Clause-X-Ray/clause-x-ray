@@ -33,7 +33,10 @@ ENV UV_LINK_MODE=copy \
     # try to reach the internet (part of the "nothing leaves this computer" promise).
     HF_HUB_OFFLINE=1 \
     TRANSFORMERS_OFFLINE=1 \
-    HF_HUB_DISABLE_TELEMETRY=1
+    HF_HUB_DISABLE_TELEMETRY=1 \
+    # Tells `clause-xray serve` it runs in a container: listening on 0.0.0.0 is then expected
+    # (compose.yaml publishes the port on 127.0.0.1 only), so it logs no network warning.
+    CLAUSE_XRAY_IN_CONTAINER=1
 
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
