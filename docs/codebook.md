@@ -318,6 +318,8 @@ Decided (user, 2026-12-20):
 3. Availability, including uptime promises such as "99%", goes to liability.
 4. The special termination right after a price or terms change goes to termination, unless the clause is mainly the change procedure (then prices or changes).
 
+5. Labelling in a notebook, without a second judge run for pre-labels.
+6. The hard negatives come from the merged candidates (account, availability, booking, platform role) only, about 100 clauses. They are exactly the clauses the judge flagged although they have an existing topic.
+
 Still open:
 1. **The evaluation shops** above.
-2. Whether the merged candidates (account, availability, booking, platform role) get labelled as hard negatives in step 2. Proposal: yes, about 100 clauses as planned, chosen mostly from these groups. They are exactly the clauses the judge flagged although they have an existing topic.

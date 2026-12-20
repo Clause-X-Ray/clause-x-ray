@@ -45,13 +45,12 @@ A candidate becomes a topic only if it shows up in clearly more than 2-3 shops. 
 
 **What gets labelled.**
 - **Positives:** for each new topic, 30-50 clauses from as many shops as possible, at most about 5 per shop so no single shop's wording dominates.
-- **Hard negatives:** about 100 clauses from the collected shops that belong to an existing topic, above all the ones that look like a new topic (withdrawal, conclusionOfContract, personalData). Without them the model learns "collected-shop wording = new topic", because AGB-DE would be its only source of old-topic examples.
+- **Hard negatives:** about 100 clauses from the collected shops that belong to an existing topic, all taken from the merged candidates of the codebook (account, availability, booking changes, marketplace role): the clauses the judge flagged although they have an existing topic. Without them the model learns "collected-shop wording = new topic", because AGB-DE would be its only source of old-topic examples.
 - **Evaluation shops:** pick about 8 of the 45 shops in advance, across sectors, and label all of their clauses fully. They are never used for training. A proposal with 8 shops (556 clauses) is in the [codebook](codebook.md#evaluation-shops-proposal-the-user-decides).
 
 **How.**
 - One CSV, `data/labels/new_topics.csv`, with columns `id`, `topic` and `note`, next to `data/labels/shop_split.csv`. Both are committed, because they hold clause ids and shop names only, never clause text: the collected AGB texts stay out of the repo.
-- A small labelling notebook shows the clause, gbert's topic and the judge's suggestion, and writes the CSV.
-- **Optional pre-labels.** A second judge run with the new topics as options, on the collected shops only (public text). It takes about an hour on the free tier, and it only sorts the clauses so that likely candidates come first.
+- A labelling notebook shows each clause with gbert's topic and the saved judge answer of notebook 05 (for orientation only), and writes the CSV. The codebook's keyword patterns put likely positives first. No second judge run: every label comes from reading the clause.
 
 **Done when:** the minimum counts are reached and the evaluation shops are fully labelled. Then a check table goes into the notebook: clauses per topic and shop, train against evaluation.
 
@@ -101,8 +100,9 @@ Decided (user, 2026-12-20):
 - AGB-DE conflicts are relabelled with the new topics (step 3b), not kept.
 - Availability, including uptime promises, goes to liability. The special termination right after a price or terms change goes to termination, unless the clause is mainly the change procedure.
 
+- No second judge run for pre-labels: labels come from reading only.
+- Labelling happens in a notebook.
+- The hard negatives come from the merged candidates (account, availability, booking changes, marketplace role) only.
+
 Still open:
-1. Whether to run the judge again with the new topics as pre-labels (step 2).
-2. Which shops are the evaluation shops. Proposed in the codebook: joyn.de, mcfit.com, sofatutor.com, blinkist.com, kleinanzeigen.de, hellofresh.de, zalando.de, tui.com.
-3. Whether to label in the notebook or in a spreadsheet.
-4. Whether the hard negatives (step 2) come mainly from the merged candidates (account, availability, booking changes, marketplace role). Proposed: yes.
+1. Which shops are the evaluation shops. Proposed in the codebook: joyn.de, mcfit.com, sofatutor.com, blinkist.com, kleinanzeigen.de, hellofresh.de, zalando.de, tui.com.
