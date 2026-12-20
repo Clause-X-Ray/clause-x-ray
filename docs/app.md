@@ -2,7 +2,25 @@
 
 Upload the AGB of an online shop, see every clause tagged with its topic and jump to the parts that matter. Everything runs on your computer: the model is loaded from disk, the page loads nothing from the internet, and uploaded text is never saved or logged. Plan and later steps: [app-plan.md](app-plan.md).
 
-## Run the app
+## Run the app with Docker
+
+The easiest way: one command, no Python or Node setup on the host. You need Docker and the fine-tuned model folder (see below). The image contains the app and the built frontend; the model is mounted read-only from `models/`.
+
+```bash
+docker compose up --build        # first time, or after a dependency change
+docker compose up                # later starts reuse the image
+```
+
+Then open http://localhost:8000 (published on this computer only). Stop with Ctrl+C or `docker compose down`.
+
+- **From a git worktree**, where `models/` does not exist, point to the main checkout's models: `CLAUSE_XRAY_MODELS=../../models docker compose up` (PowerShell: `$env:CLAUSE_XRAY_MODELS="../../models"; docker compose up`).
+- **Daily development without rebuilding**: `docker compose -f compose.yaml -f compose.dev.yaml up`. It mounts `src/` and `frontend/dist` from your disk. After a Python change: `docker compose restart app` (about 5 s, the model reloads). After a frontend change: `cd frontend && npm run build` and reload the page.
+- **When to rebuild** (`docker compose build`): only after changing `pyproject.toml` / `uv.lock` or `frontend/package-lock.json`. Rebuilds are fast: dependencies sit in their own image layers, and npm and uv keep their download caches between builds.
+- **PyTorch is the CPU build** (about 200 MB instead of several GB of CUDA libraries); the app does not use a GPU.
+- **One container per checkout at most:** the compose project name is fixed (`clause-xray`), so `up` replaces the running app container instead of starting a second one.
+- **Offline:** the container runs with `HF_HUB_OFFLINE=1` / `TRANSFORMERS_OFFLINE=1`, so the model is never fetched from the internet.
+
+## Run the app without Docker
 
 You need the fine-tuned model folder (`config.json`, tokenizer files, `model.safetensors`), by default `models/gbert-base-seed43/` in the repo (gitignored, produced by notebook 03).
 

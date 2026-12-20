@@ -1,0 +1,22 @@
+# Development override: code changes without rebuilding the image.
+#
+#   docker compose -f compose.yaml -f compose.dev.yaml up        (first time: add --build)
+#
+# - Python: src/ from the host replaces the copy in the image (the package is installed
+#   editable, so the container imports straight from it). After a change:
+#   docker compose restart app   (reloads the model, ~5 s).
+# - Frontend: the host's frontend/dist replaces the one built into the image. After a change:
+#   cd frontend && npm run build, then reload the browser. For instant hot reload use the Vite
+#   dev server on the host instead (npm run dev, http://127.0.0.1:5173; it proxies /api here).
+# - Rebuild the image (docker compose build) only when dependencies change: pyproject.toml /
+#   uv.lock or frontend/package-lock.json.
+# Same project name and service as compose.yaml, so this replaces the normal container instead
+# of adding another one.
+services:
+  app:
+    environment:
+      # src/ is mounted read-only, so Python cannot write .pyc files there.
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./src:/app/src:ro
+      - ./frontend/dist:/app/frontend/dist:ro
