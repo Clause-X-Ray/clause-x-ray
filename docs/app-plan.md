@@ -10,6 +10,7 @@ The app is built in steps. Each step is small enough to review on its own, and l
 | 2 | Other AGB types: services, subscriptions, platforms | new topics (topic judge, notebook 05; frozen-encoder head) | planned |
 | 3 | "Read carefully" highlights and personal notes | a validated risk signal (`void` in AGB-DE is weak) | planned |
 | 4 | Downloadable offline desktop app (Windows, Linux) | steps 1-2, ONNX export | planned |
+| 5 | Free public web version | step 1 (5a), ONNX export (5b) | planned |
 
 ---
 
@@ -101,3 +102,12 @@ Mark the parts a person should read slowly or write down: cancellation deadlines
 - Package with Tauri: the frontend plus a local service with the ONNX model. Windows installer and Linux AppImage.
 - Prove "offline": a visible "0 external requests" status and a test with the network disabled.
 - The download page then points to the release files.
+
+## Step 5: free public web version (planned)
+
+A public link for the demo, at no cost. Two stages:
+
+- **5a, quick demo: the step 1 app on a free Hugging Face Space** (Docker, CPU). Needs a Dockerfile and the model uploaded; no code changes. Limits: the free Space sleeps when idle (slow first request after a pause), and uploaded text is processed on that server, so the page must say so instead of "stays on this computer".
+- **5b, final: everything in the browser, static hosting** (Vercel, Netlify, Cloudflare Pages or GitHub Pages). The int8 ONNX model from step 4 (about 110 MB) is published on the Hugging Face Hub and loaded by the browser once, then cached; inference runs with onnxruntime-web or transformers.js. The clause splitter is ported to TypeScript (with the Python tests as reference cases). The text never leaves the browser, there is no server to sleep or pay for, and 5a can then be retired.
+- Why not the step 1 backend on Vercel: PyTorch plus the 440 MB model exceeds what serverless functions are made for (bundle size, model reload on every cold start).
+- Check the free tiers' current limits and terms right before deploying; they change.
