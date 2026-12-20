@@ -38,7 +38,7 @@ A candidate becomes a topic only if it shows up in clearly more than 2-3 shops. 
 
 ## Step 2: Label
 
-**State (2026-12-20): built, not yet run.** `clause_xray.labeller`, `clause-xray label` / `label-combine` and notebook 06 (overview). The user starts the run.
+**State (2026-12-20): built, not yet run.** `clause_xray.labeller`, `clause-xray label` / `label-combine` and notebook 06 (overview). The user starts the run. The LLM step can run in two ways with the same prompt and answer format: the Gemini API (`clause-xray label`) or Gemma 3 12B on a free Colab T4 (`clause-xray label-export` + notebook 07, see "Two labellers" below).
 
 **One source: the merged set.** Training and testing of the extended model both use `data/merged/clauses.csv` (AGB-DE + collected).
 - New labels are joined to it by clause `id`.
@@ -92,7 +92,40 @@ uv run clause-xray label --limit 20     # pilot
 uv run clause-xray label                # the rest; stops at the daily limit, run again the next day
 uv run clause-xray label --retry-errors # only if the log reports failed clauses: asks them again
 uv run clause-xray label-combine        # writes data/labels/new_topics.csv (all shops)
+
+# alternative: Gemma 3 12B on Colab (notebook 07)
+uv run clause-xray label-export --to "<Drive>/clause-x-ray/labels-in" --with-gemini-answers   # local, nothing sent
+uv run python scripts/sync_to_drive.py
+#   notebook 07 on a Colab T4: pilot (LIMIT = 50), then LIMIT = None
+#   copy labels-out/labels_llm_<fingerprint>_gemma-3-12b.csv to data/merged/
+uv run clause-xray label-combine --model-tag gemma-3-12b   # or --answers <csv>
 ```
+
+### Two labellers: Gemini API or Gemma 3 12B on Colab
+
+The keyword step and the selection always run locally (`labeller.select_clauses`, `keyword_candidate`); only the LLM step has two options. Both build the prompt with `labeller.prompt_parts`, return the same JSON schema and write the same answers CSV (`labeller.result_columns`, with `input_hash`), so `label-combine` and the keyword-vs-LLM `source` work the same with either.
+
+| | Gemini API (`clause-xray label`) | Gemma 3 12B on Colab (notebook 07) |
+|---|---|---|
+| Model | `gemini-3.1-flash-lite` | `google/gemma-3-12b-it-qat-q4_0-gguf` (Google's 4-bit QAT build), llama.cpp via `llama-cpp-python` 0.3.37 |
+| Limits | free tier: about 1,000 requests a day (assumed), so 2 days | none; one Colab session, resumable after a disconnect |
+| Output control | structured output (JSON schema) | JSON-schema grammar; unusable answers asked once more, then an error row |
+| Decoding | model defaults (Google advises against temperature 0 for Gemini 3) | greedy (temperature 0), fixed seed, pinned model revision |
+| Answers file | `data/merged/labels_llm_<spec>.csv` | `labels-out/labels_llm_<prompt fingerprint>_gemma-3-12b.csv` on Drive, copied to `data/merged/` |
+| Data | public clause texts to Google's API | public clause texts to Colab (the user's Drive) |
+
+Gemma on Colab, step by step (`clause_xray.local_llm`, notebook 07):
+1. `uv run clause-xray label-export --to "<Drive>/clause-x-ray/labels-in" --with-gemini-answers` writes the selection (id, shop, split, group, keyword tag, the exact input text and its `input_hash`) and the prompt spec (instructions, topics, schema, fingerprint) as JSON. The folder must be outside the repo (or in a gitignored data folder): the export holds collected AGB texts. There is no default path. `--with-gemini-answers` copies Gemini's answers file for the current prompt along, when there is one, for the comparison.
+2. `uv run python scripts/sync_to_drive.py` (the notebook imports `clause_xray` from Drive and refuses to run if the code's prompt differs from the exported one).
+3. Hugging Face: accept the Gemma licence on the model page, add a read token as the Colab secret `HF_TOKEN`.
+4. Notebook 07 on a T4 runtime with `LIMIT = 50`: a pilot that times itself and extrapolates to the full selection, and compares Gemma with Gemini per split and per topic (agreement, confusion of the disagreements, ids only). Then `LIMIT = None` for the rest.
+5. Copy the answers file back to `data/merged/` and run `uv run clause-xray label-combine --model-tag gemma-3-12b` (or `--answers <file>`). Notebook 06 shows which labeller made the labels (`model` and `spec` columns).
+
+Why llama.cpp and not vLLM or transformers: Gemma 3 overflows in float16 and the T4 has no bfloat16; sources and reasons in notebook 07, section 3.
+
+Expected cost and time on a T4 (**estimates, not measured**): about 11 GB of the 15 GB VRAM (8.07 GB weights + ~2.3 GiB KV cache at 6,144 tokens + buffers); download and load a few minutes per session; the shared ~2,200-token instructions are cached, so each clause costs its own tokens plus ~60 output tokens. Expected a few seconds per clause, roughly 1-2.5 hours for the 1,142 clauses. The pilot measures the real number.
+
+**Which labeller is used is the user's decision, after the 50-clause comparison** in notebook 07 (agreement with Gemini per topic, especially on `termination` / `userObligations`). Gemma's labels are model labels like Gemini's: the caveat above holds for both.
 
 **Done when:** every selected clause has a valid answer, `new_topics.csv` is committed, and notebook 06 shows at least 30 training positives per new topic after the cap.
 
@@ -150,4 +183,5 @@ Decided (user, 2026-12-20):
 - Confident disagreements count as negatives (2026-12-20): when the keyword said new topic X but the LLM said one of the 22 existing topics with confidence "high", the clause trains as a hard negative with the LLM topic. Reason: these are the keyword false hits, e.g. price changes that mention a notice period or copyright clauses that say "untersagt", and they are exactly the confusers the new head must learn to keep out of the new topics. Disagreements towards the other new topic, `other`, or with medium/low confidence stay out of training. They keep `source` `disagree`; `in_training` / `training_note` tell the two kinds apart.
 - Per-shop cap: at most 5 training rows per shop and topic (`labeller.TRAINING_CAP`), chosen high confidence first, then by a fixed hash order; applied in `label-combine`, visible as `training_note` "cap". Capping the hard negatives too (not only the positives) is an implementation choice of 2026-12-20, so a few shops do not dominate an existing topic either; open to change.
 
-Still open: none.
+Still open:
+- Which labeller makes the final labels, Gemini (API) or Gemma 3 12B (Colab, notebook 07). Both are built; the user decides after comparing them on the 50-clause pilot.
