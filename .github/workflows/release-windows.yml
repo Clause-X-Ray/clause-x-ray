@@ -1,6 +1,8 @@
 # Windows desktop build: tests, PyInstaller app folder, portable zip, installer, checksums.
 #
-# Triggered by a version tag (v0.2.0, ...) or by hand. The whole release is built here from
+# Started by hand only (Actions tab, "Run workflow"). Version tags also mark web releases
+# (v0.1.0 = browser version, no desktop download), so a tag must not start a desktop build;
+# switch the tag trigger back on once signed desktop releases exist. The whole release is built here from
 # the repository, on GitHub-hosted runners only: SignPath Foundation requires verifiable
 # builds for signing open-source projects (docs/code-signing-policy.md).
 #
@@ -17,8 +19,6 @@
 name: release-windows
 
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
