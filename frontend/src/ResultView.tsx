@@ -63,7 +63,11 @@ export function ResultView({ result, deployment, onNew }: Props) {
   const applyFilter = (id: string | null) => {
     setFilter(id);
     setSelected(null);
-    window.scrollTo({ top: 0 });
+    // Wide screens: the overview is sticky, so the top of the page shows the filtered
+    // document. Narrow screens: the overview sits above the document, so scroll to the map
+    // and the document instead of back up to the filter list.
+    if (window.matchMedia("(min-width: 62em)").matches) window.scrollTo({ top: 0 });
+    else document.querySelector(".cx-strip-wrap")?.scrollIntoView({ block: "start" });
   };
 
   const label = (topic: string) => result.topic_labels[topic] ?? topic;
@@ -157,7 +161,8 @@ function useCurrentClause(count: number): number | null {
       const cards = document.querySelectorAll<HTMLElement>(".cx-clause");
       let found: number | null = null;
       for (const card of cards) {
-        // 32 px: just below the sticky top offset of the overview and map.
+        // 32 px: just below the sticky top offset of the overview and map (on narrow screens,
+    // where the map sticks to the top instead, the card under it counts as current).
         if (card.getBoundingClientRect().bottom > 32) {
           found = Number(card.dataset.clauseId);
           break;
@@ -270,7 +275,10 @@ function DocumentMap({ clauses, groupsById, label, filter, current, selected, on
               data-filtered={filter !== null && c.group !== filter}
               data-current={c.id === current}
               data-selected={c.id === selected}
-              onClick={() => onJump(c.id)}
+              onClick={() => {
+                setTip(null);
+                onJump(c.id);
+              }}
               onFocus={(e) => {
                 setFocusIndex(i);
                 showTip(e.currentTarget, `${text} · ${groupsById[c.group]?.name ?? c.group}`);

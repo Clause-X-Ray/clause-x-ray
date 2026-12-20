@@ -43,7 +43,7 @@ const dark: typeof light = {
   primary: "#9CCBF7",
   "on-primary": "#003351",
   // Not in the design (its primary-container is too dark for the dark on-primary text):
-  // a lighter step of the primary, on-primary on it is 9.6:1.
+  // a lighter step of the primary, on-primary on it is 9.4:1.
   "primary-hover": "#BEDDFA",
   surface: "#08151E",
   "surface-lowest": "#030F18",

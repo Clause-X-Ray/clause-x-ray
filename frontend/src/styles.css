@@ -90,6 +90,10 @@ body {
 .cx-button:hover {
   background: var(--cx-surface-low);
 }
+/* The page link of the page that is open. */
+.cx-button[aria-current="page"] {
+  background: var(--cx-surface-container);
+}
 .cx-button:focus-visible {
   outline: 2px solid var(--cx-primary);
   outline-offset: 2px;
@@ -442,9 +446,9 @@ body {
 .cx-mark {
   position: relative;
   display: block;
-  flex: 1 1 0;
+  /* 10px per clause while there is room; long documents shrink the marks to 2px. */
+  flex: 0 1 10px;
   min-height: 2px;
-  max-height: 10px;
   padding: 0;
   border: 0;
   border-radius: 0;
@@ -493,13 +497,21 @@ body {
 }
 /* Narrow screens: the strip lies across the top of the document, marks side by side. */
 @media (max-width: 61.99em) {
+  /* Stays at the top of the window while reading, like the sticky column on wide screens. */
+  .cx-strip-wrap {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding: 8px 0;
+    background: var(--cx-surface);
+  }
   .cx-strip {
     flex-direction: row;
     height: 28px;
   }
   .cx-mark {
-    max-height: none;
-    max-width: 10px;
+    flex: 1 1 0;
+    min-height: 0;
     min-width: 2px;
   }
   .cx-mark[data-current="true"]::after {
@@ -713,11 +725,12 @@ body {
 }
 /* "Noch nicht verfügbar": a status label, not a disabled button (nothing to click yet). */
 .cx-status-chip {
-  padding: 7px 12px;
-  border: 1px solid var(--cx-outline-variant);
-  border-radius: 4px;
-  background: var(--cx-surface-low);
+  padding: 3px 8px;
+  border: 1px dashed var(--cx-outline);
+  border-radius: 2px;
+  background: none;
   color: var(--cx-on-surface-variant);
+  white-space: nowrap;
   font-size: 12px;
   font-weight: 500;
   line-height: 16px;
@@ -735,6 +748,7 @@ body {
   flex: 1 1 320px;
 }
 .cx-status-chip[data-status="in Arbeit"] {
+  border-style: solid;
   border-color: var(--cx-primary);
   color: var(--cx-primary);
 }
@@ -759,4 +773,26 @@ body {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+/* Narrow screens: a clause jumped to lands below the sticky map, not under it. */
+@media (max-width: 61.99em) {
+  .cx-clause {
+    scroll-margin-top: 60px;
+  }
+}
+
+/* Errors: the design's error container (on-error-container on it: 7.2:1 in both schemes). */
+.cx-notice[data-tone="error"] {
+  border-color: var(--cx-error);
+  background: var(--cx-error-container);
+  color: var(--cx-on-error-container);
+}
+.cx-notice-title {
+  font-weight: 600;
+}
+.cx-notice code {
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }

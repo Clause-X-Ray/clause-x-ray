@@ -1,7 +1,7 @@
 // Start screen: what the app does, which documents it supports, a drop zone for a .txt/.pdf
 // file and a text field for pasting. Both send the document to the API and hand the result
 // up. Layout and wording follow the Stitch mockup "clause_x_ray_start".
-import { Alert, Button, Stack, Text, Textarea, Title } from "@mantine/core";
+import { Button, Stack, Text, Textarea, Title } from "@mantine/core";
 import { Dropzone, MIME_TYPES, type FileRejection } from "@mantine/dropzone";
 import { useState } from "react";
 
@@ -91,18 +91,29 @@ export function StartScreen({
 
       <Stack gap="lg">
         {serverDown && (
-          <Alert color="red" variant="light" title="Der Server antwortet nicht">
-            Starten Sie ihn mit <code>uv run --group app --group encoder clause-xray serve</code>{" "}
-            oder <code>docker compose up</code> und laden Sie diese Seite neu.
-          </Alert>
+          <div className="cx-notice" data-tone="error" role="alert">
+            <InfoIcon />
+            <div>
+              <p className="cx-notice-title">Der Server antwortet nicht</p>
+              <p>
+                Starten Sie ihn mit{" "}
+                <code>uv run --group app --group encoder clause-xray serve</code> oder{" "}
+                <code>docker compose up</code> und laden Sie diese Seite neu.
+              </p>
+            </div>
+          </div>
         )}
 
         {/* Errors above both inputs, next to the drop zone: a rejected file is reported
             where it was dropped, not below the text field and possibly out of view. */}
         {error && (
-          <Alert color="red" variant="light" title="Das Dokument konnte nicht durchleuchtet werden">
-            {error}
-          </Alert>
+          <div className="cx-notice" data-tone="error" role="alert">
+            <InfoIcon />
+            <div>
+              <p className="cx-notice-title">Das Dokument konnte nicht durchleuchtet werden</p>
+              <p>{error}</p>
+            </div>
+          </div>
         )}
 
         <Dropzone
