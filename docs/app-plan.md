@@ -175,6 +175,8 @@ Contributions are open beyond our own pipeline: training data in any language an
 - **Model weights:** any architecture or training method. Required: weights in a safe format (safetensors or ONNX; no pickle files, which can run code when loaded), a model card (base model, data, languages, licence, label set), and scores on the shared test set where the language allows it.
 - **Labels:** the 22 AGB-DE topics, the new topics from `docs/codebook.md`, or a documented label set of its own.
 
+**No agent signatures:** contributions (commits, pull requests, issues, model cards) must not carry signatures or attribution of AI agents or coding assistants, e.g. `Co-Authored-By:` trailers naming an AI tool, "Generated with ..." footers or bot sign-offs. Such pull requests are not accepted until the signatures are removed. A CI check on commit messages and the pull request text can enforce this.
+
 **Requests for other kinds of documents** (e.g. rental contracts, employment contracts, privacy policies):
 - A request comes with the data: labelled examples of that document type, following the data rules above. A request without data stays a wish, not a planned feature.
 - The labels must be done by the contributor, with a short description of each label (what belongs in it and what not), so the labels can be checked and the model's mistakes can be read against them.
