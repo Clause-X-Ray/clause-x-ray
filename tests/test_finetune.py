@@ -141,3 +141,33 @@ def test_add_no_near_dups_rescores_without_copied_test_clauses(tmp_path):
     assert runs.loc["m1", "Test accuracy, no near-copies (mean)"] == 0.0
     assert runs.loc["TF-IDF + LR baseline", "Test macro-F1, no near-copies (mean)"] == 0.3
     assert "Test macro-F1, no near-copies" in finetune.seed_table(results).columns
+
+
+def test_predict_texts_returns_ordered_top_two_and_probabilities(tmp_path):
+    # A tiny random BERT built offline: checks the plumbing (labels, order, columns), not quality.
+    torch = pytest.importorskip("torch")
+    transformers = pytest.importorskip("transformers")
+    vocab = ["[PAD]", "[UNK]", "[CLS]", "[SEP]", "[MASK]", "die", "ware", "zahlung", "lieferung"]
+    (tmp_path / "vocab.txt").write_text("\n".join(vocab), encoding="utf-8")
+    transformers.BertTokenizerFast(vocab_file=str(tmp_path / "vocab.txt")).save_pretrained(tmp_path)
+    labels = ["delivery", "payment", "warranty"]
+    config = transformers.BertConfig(
+        vocab_size=len(vocab), hidden_size=16, num_hidden_layers=1, num_attention_heads=2,
+        intermediate_size=32, max_position_embeddings=64,
+        id2label=dict(enumerate(labels)), label2id={lab: i for i, lab in enumerate(labels)},
+    )
+    torch.manual_seed(0)
+    transformers.BertForSequenceClassification(config).save_pretrained(tmp_path)
+
+    texts = ["die ware", "zahlung", "lieferung die ware zahlung"]
+    out = finetune.predict_texts(tmp_path, texts, max_length=16, batch_size=2)
+
+    assert len(out) == len(texts)
+    assert set(out["pred"]) <= set(labels) and set(out["pred_2"]) <= set(labels)
+    assert (out["pred"] != out["pred_2"]).all()
+    probs = out[[f"p_{lab}" for lab in labels]].to_numpy()
+    np.testing.assert_allclose(probs.sum(axis=1), 1.0, rtol=1e-5)
+    assert (out["confidence"] >= out["confidence_2"]).all()
+    # Same order as the input: predicting one text alone gives the same row.
+    alone = finetune.predict_texts(tmp_path, texts[2:], max_length=16)
+    np.testing.assert_allclose(alone["confidence"].iloc[0], out["confidence"].iloc[2], rtol=1e-5)

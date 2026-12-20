@@ -316,11 +316,17 @@ def token_length_table(model_name: str, texts: pd.Series, max_length: int) -> pd
     )
 
 
-def _predict_proba(model, encodings: list[dict], tok, cfg: FinetuneConfig, device) -> np.ndarray:
+def _predict_proba(
+    model, encodings: list[dict], tok, cfg: FinetuneConfig, device, log_every: int = 0
+) -> np.ndarray:
     """Class probabilities for every example, in input order.
 
     Batches are built from length-sorted examples, so each batch pads to similar lengths:
     much less wasted compute than padding random batches to their longest clause.
+    With ``log_every`` > 0, logs progress every that many batches: on a laptop CPU a few
+    thousand clauses take minutes, and a silent cell looks hung. Off by default because the
+    per-epoch validation during training is fast on a GPU and would only add noise. Batches
+    go from short to long clauses, so later batches are slower and the ETA is optimistic early.
     """
     import torch
 
@@ -328,14 +334,78 @@ def _predict_proba(model, encodings: list[dict], tok, cfg: FinetuneConfig, devic
     order = np.argsort([len(e["input_ids"]) for e in encodings])
     probs = np.empty((len(encodings), model.config.num_labels), dtype=np.float32)
     amp = cfg.mixed_precision and device.type == "cuda"
+    n_batches = -(-len(order) // cfg.eval_batch_size)
+    start = time.time()
     with torch.no_grad():
-        for i in range(0, len(order), cfg.eval_batch_size):
+        for b, i in enumerate(range(0, len(order), cfg.eval_batch_size), start=1):
             idx = order[i : i + cfg.eval_batch_size]
             batch = tok.pad([encodings[j] for j in idx], return_tensors="pt").to(device)
             with torch.autocast(device_type=device.type, dtype=_amp_dtype(), enabled=amp):
                 logits = model(**batch).logits
             probs[idx] = torch.softmax(logits.float(), dim=-1).cpu().numpy()
+            if log_every and (b % log_every == 0 or b == n_batches):
+                elapsed = time.time() - start
+                eta = elapsed / b * (n_batches - b)
+                log.info(
+                    "  batch %d/%d (%d/%d texts, %.0f%%), %.0fs elapsed, ~%.0fs left, %d tokens/text",
+                    b, n_batches, min(i + len(idx), len(order)), len(order), 100 * b / n_batches,
+                    elapsed, eta, batch["input_ids"].shape[1],
+                )
     return probs
+
+
+def predict_texts(
+    model_dir: Path | str,
+    texts: pd.Series | list[str],
+    max_length: int = 512,
+    batch_size: int = 32,
+    log_every: int = 10,
+) -> pd.DataFrame:
+    """Predict topics for new texts with a saved ``best/`` model; works on CPU.
+
+    Logs progress every ``log_every`` batches (0 = silent until done).
+
+    ``texts`` must be built like the training input (``title + "\\n" + text``, see
+    ``clean.clean_corpus``), or the model sees a different input than it was trained on.
+    Returns one row per text, in input order, with ``pred`` (top topic), ``confidence`` (its
+    probability), ``pred_2`` / ``confidence_2`` (runner-up) and one ``p_<topic>`` column per
+    topic. The runner-up matters for review: a small gap between the two means the clause sits
+    on a topic boundary.
+    """
+    import torch
+    from transformers import AutoModelForSequenceClassification
+
+    quiet_hf()
+    model_dir = str(model_dir)
+    start = time.time()
+    config = load_config(model_dir)
+    tok = load_tokenizer(model_dir, config)
+    model = AutoModelForSequenceClassification.from_pretrained(model_dir, config=config)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    model.to(device)
+    log.info("loaded model from %s on %s in %.0fs", model_dir, device.type, time.time() - start)
+    texts = list(texts)
+    enc = tok(texts, truncation=True, max_length=max_length)
+    encodings = [{k: enc[k][i] for k in enc} for i in range(len(texts))]
+    n_batches = -(-len(texts) // batch_size)
+    log.info("predicting %d texts in %d batches of %d", len(texts), n_batches, batch_size)
+    # Same batched, length-sorted inference as the test predictions during training.
+    cfg = FinetuneConfig(model_name=model_dir, eval_batch_size=batch_size, max_length=max_length)
+    start = time.time()
+    probs = _predict_proba(model, encodings, tok, cfg, device, log_every=log_every)
+    log.info("predicted %d texts on %s in %.0fs", len(texts), device.type, time.time() - start)
+    labels = [model.config.id2label[i] for i in range(probs.shape[1])]
+    top2 = np.argsort(-probs, axis=1)[:, :2]
+    rows = np.arange(len(probs))
+    out = pd.DataFrame(
+        {
+            "pred": [labels[i] for i in top2[:, 0]],
+            "confidence": probs[rows, top2[:, 0]],
+            "pred_2": [labels[i] for i in top2[:, 1]],
+            "confidence_2": probs[rows, top2[:, 1]],
+        }
+    )
+    return pd.concat([out, pd.DataFrame(probs, columns=[f"p_{lab}" for lab in labels])], axis=1)
 
 
 def _amp_dtype():
