@@ -21,7 +21,7 @@ Where the inputs come from (no collected shop texts, which must stay out of the 
 - small hand-written cases for what the tests only cover through the HTTP API (encodings,
   error messages, the result overview with a deterministic fake classifier).
 
-Run: ``uv run python scripts/write_parity_fixture.py`` (offline, no model).
+Run: ``uv run --group app python scripts/write_parity_fixture.py`` (offline, no model).
 """
 
 from __future__ import annotations
@@ -170,6 +170,58 @@ PDF_PAGE_CASES: list[list[str]] = [
     ["Page 1 of 3\nText (1)\n3.\n– 7 –", "S. 4/9\nweiter-\nhin gilt\n12 / 40"],
 ]
 
+def make_pdf(pages: list[list[str]], footers: list[str] | None = None) -> bytes:
+    """A minimal PDF, one text line per string (ASCII, Helvetica), like tests/test_app.py's
+    builder: real PDF syntax, so pypdf here and pdf.js in the browser both read it."""
+
+    def esc(s: str) -> str:
+        return s.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+    n = len(pages)
+    kids = " ".join(f"{4 + 2 * i} 0 R" for i in range(n))
+    objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        f"<< /Type /Pages /Kids [{kids}] /Count {n} >>",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    for i, lines in enumerate(pages):
+        content = "BT /F1 10 Tf 14 TL 50 780 Td " + " ".join(f"({esc(line)}) Tj T*" for line in lines) + " ET"
+        if footers:
+            content += f" BT /F1 8 Tf 50 30 Td ({esc(footers[i])}) Tj ET"
+        objects.append(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            f"/Resources << /Font << /F1 3 0 R >> >> /Contents {5 + 2 * i} 0 R >>"
+        )
+        objects.append(f"<< /Length {len(content)} >>\nstream\n{content}\nendstream")
+    out = b"%PDF-1.4\n"
+    offsets = []
+    for i, obj in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{i} 0 obj\n{obj}\nendobj\n".encode("latin-1")
+    xref = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    out += "".join(f"{o:010d} 00000 n \n" for o in offsets).encode()
+    out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    return out
+
+
+# Whole PDF files: pypdf's text (here) and pdf.js's text (frontend) both go through
+# pdf_pages_to_text; these cases check that the two extractors give the same lines for
+# simple PDFs. Real PDFs can differ in spacing; the cleaning steps are what must match.
+PDF_FILE_CASES: list[tuple[list[list[str]], list[str] | None]] = [
+    (
+        [
+            ["1. Geltungsbereich", "Diese Bedingungen gelten fuer alle Bestellungen im Shop.", "",
+             "2. Lieferung", "Die Lieferung erfolgt innerhalb von drei Werktagen, sofern dies dem Kunden"],
+            ["zumut-", "bar ist und die Ware vorraetig ist.", "", "3. Zahlung",
+             "Die Zahlung erfolgt per Rechnung oder Bild-", "und Tonkassette."],
+            ["4. Haftung", "Wir haften nach den gesetzlichen Vorschriften."],
+        ],
+        [f"Shop GmbH - AGB - Seite {i} von 3" for i in (1, 2, 3)],
+    ),
+    ([["Widerrufsrecht (Verbraucher)", "Sie koennen binnen 14 Tagen widerrufen."]], None),
+]
+
 FILE_NAME_CASES = ["agb.txt", "AGB.PDF", "agb.doc", "agb", "agb.tar.gz", ".txt", "agb.txt.pdf"]
 
 SCOPE_CASES = [
@@ -310,6 +362,10 @@ def build_fixture() -> dict[str, Any]:
             for name, data in TXT_CASES
         ],
         "pdf_pages_to_text": [[pages, analyse.pdf_pages_to_text(pages)] for pages in PDF_PAGE_CASES],
+        "pdf_files": [
+            {"bytes_b64": base64.b64encode(pdf).decode("ascii"), **_error_or(analyse.extract_text, "agb.pdf", pdf)}
+            for pdf in (make_pdf(pages, footers) for pages, footers in PDF_FILE_CASES)
+        ],
         "check_text": [
             {"length": n, "char": ch, **_error_or(lambda s: analyse.check_text(s) and None, ch * n)}
             for n, ch in [(0, "a"), (5, " "), (analyse.MAX_TEXT_CHARS, "a"), (analyse.MAX_TEXT_CHARS + 1, "a"),

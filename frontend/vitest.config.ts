@@ -8,4 +8,5 @@ export default defineConfig({
     include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
     environment: "node",
   },
+  define: { __APP_VERSION__: JSON.stringify("0.0.0-test") },
 });

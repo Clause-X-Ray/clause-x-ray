@@ -1,18 +1,28 @@
 // Start screen: what the app does, which documents it supports, a drop zone for a .txt/.pdf
-// file and a text field for pasting. Both send the document to the API and hand the result
-// up. Layout and wording follow the Stitch mockup "clause_x_ray_start".
+// file and a text field for pasting. Both hand the document to the backend (the API, or in
+// the browser build the in-browser model, see App.tsx) and the result up. Layout and wording
+// follow the Stitch mockup "clause_x_ray_start".
 import { Button, Stack, Text, Textarea, Title } from "@mantine/core";
 import { Dropzone, MIME_TYPES, type FileRejection } from "@mantine/dropzone";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
-import { classifyFile, classifyText, type ClassifyResult } from "./api";
+import type { ClassifyResult } from "./api";
 import { InfoIcon, UploadIcon } from "./icons";
 import { DISCLAIMER_SHORT, PrivacyText, type Deployment } from "./privacy";
 
 // Same limit as the backend (MAX_UPLOAD_BYTES), until /api/health has given the real one.
 const DEFAULT_MAX_BYTES = 10 * 1024 * 1024;
 
+/** Where documents go: the API (server builds) or the in-browser model (browser build). */
+export interface Backend {
+  classifyText: (text: string) => Promise<ClassifyResult>;
+  classifyFile: (file: File) => Promise<ClassifyResult>;
+  // Shown for a network failure (TypeError from fetch, or an unexpected error in the browser).
+  unreachable: string;
+}
+
 interface Props {
+  backend: Backend;
   onResult: (r: ClassifyResult) => void;
   // The pasted text, kept by the parent so it survives "Neues Dokument".
   text: string;
@@ -25,9 +35,14 @@ interface Props {
   // Hosted version without consent yet: upload and paste stay off (ConsentDialog).
   locked: boolean;
   onShowConsent: () => void;
+  // Browser build: the model's state and download button (ModelPanel). Upload and paste
+  // stay off until the model is ready.
+  modelPanel?: ReactNode;
+  modelReady?: boolean;
 }
 
 export function StartScreen({
+  backend,
   onResult,
   text,
   onTextChange: setText,
@@ -35,9 +50,12 @@ export function StartScreen({
   serverDown,
   deployment,
   onDownload,
-  locked,
+  locked: consentLocked,
   onShowConsent,
+  modelPanel,
+  modelReady = true,
 }: Props) {
+  const locked = consentLocked || !modelReady;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mb = Math.round(maxBytes / (1024 * 1024));
@@ -51,7 +69,7 @@ export function StartScreen({
       // The API's messages are German and meant for the user; a network failure is not.
       setError(
         e instanceof TypeError
-          ? "Der Server ist nicht erreichbar. Läuft die App noch?"
+          ? backend.unreachable
           : e instanceof Error
             ? e.message
             : String(e),
@@ -109,7 +127,9 @@ export function StartScreen({
           </div>
         )}
 
-        {locked && (
+        {modelPanel}
+
+        {consentLocked && (
           <div className="cx-notice" role="status">
             <InfoIcon />
             <div>
@@ -139,7 +159,7 @@ export function StartScreen({
 
         <Dropzone
           className="cx-dropzone"
-          onDrop={(files) => files[0] && run(() => classifyFile(files[0]))}
+          onDrop={(files) => files[0] && run(() => backend.classifyFile(files[0]))}
           onReject={onReject}
           accept={{ [MIME_TYPES.pdf]: [".pdf"], "text/plain": [".txt"] }}
           maxSize={maxBytes}
@@ -180,7 +200,7 @@ export function StartScreen({
         />
 
         <Stack gap="md" align="flex-start">
-          <Button onClick={() => run(() => classifyText(text))} disabled={locked || !text.trim()} loading={busy}>
+          <Button onClick={() => run(() => backend.classifyText(text))} disabled={locked || !text.trim()} loading={busy}>
             AGB durchleuchten
           </Button>
           <p className="cx-note">

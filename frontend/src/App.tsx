@@ -5,9 +5,19 @@
 //
 // /api/health is read once here: it gives the version (header and footer; never hard-coded
 // in the frontend), the upload limit and the deployment mode (privacy.tsx).
-import { useEffect, useRef, useState } from "react";
+//
+// The browser build (VITE_CLAUSE_XRAY_DEPLOYMENT=browser, docs/app-plan.md step 5b) has no
+// backend: no /api/health call, the version comes from pyproject.toml at build time, the
+// limits from core/analyse.ts, and documents go to the in-browser model (browser/), which
+// the user downloads once with the button in ModelPanel. No consent dialog: nothing is sent.
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { fetchHealth, type ClassifyResult, type Health } from "./api";
+import { classifyFile, classifyText, fetchHealth, type ClassifyResult, type Health } from "./api";
+import { classifyFileInBrowser, classifyTextInBrowser } from "./browser/classify";
+import { browserModel, type BrowserModel } from "./browser/client";
+import { IS_BROWSER_BUILD } from "./browser/config";
+import { MAX_UPLOAD_BYTES } from "./core/analyse";
+import { ModelPanel } from "./ModelPanel";
 import { BackgroundGrid } from "./BackgroundGrid";
 import { ConsentDialog } from "./ConsentDialog";
 import { hasStoredConsent, storeConsent } from "./consent";
@@ -19,7 +29,7 @@ import { WEBSITE_LABEL, WEBSITE_URL } from "./links";
 import { PlannedPage } from "./PlannedPage";
 import { deploymentOf, DISCLAIMER_SHORT } from "./privacy";
 import { ResultView } from "./ResultView";
-import { StartScreen } from "./StartScreen";
+import { StartScreen, type Backend } from "./StartScreen";
 
 type Page = "app" | "download" | "how" | "planned";
 const PAGE_HASH: Record<Page, string> = {
@@ -61,7 +71,30 @@ function useHash(): [string, (h: string) => void] {
   return [hash, go];
 }
 
-export function App() {
+const SERVER_BACKEND: Backend = {
+  classifyText,
+  classifyFile,
+  unreachable: "Der Server ist nicht erreichbar. Läuft die App noch?",
+};
+
+function browserBackend(model: BrowserModel): Backend {
+  return {
+    classifyText: (text) => classifyTextInBrowser(text, model.classifier()),
+    classifyFile: (file) => classifyFileInBrowser(file, model.classifier()),
+    unreachable: "Bei der Auswertung im Browser ist ein Fehler aufgetreten. Laden Sie die Seite neu.",
+  };
+}
+
+// A store that never changes, for the server builds (hooks must run in the same order).
+const NO_MODEL = { subscribe: () => () => {}, getState: () => null };
+
+interface Props {
+  // Tests pass their own model (fake worker); the app uses the page's one.
+  model?: BrowserModel;
+  browser?: boolean;
+}
+
+export function App({ browser = IS_BROWSER_BUILD, model: givenModel }: Props = {}) {
   const [hash, go] = useHash();
   const page = pageOf(hash);
   // The result lives in memory only: reloading the page forgets the document.
@@ -71,7 +104,16 @@ export function App() {
   const [draft, setDraft] = useState("");
   const [health, setHealth] = useState<Health | null>(null);
   const [healthFailed, setHealthFailed] = useState(false);
-  const deployment = deploymentOf(health?.deployment);
+  const deployment = browser ? "browser" : deploymentOf(health?.deployment);
+  // Browser build: the model and its state. init() only looks into the browser's cache;
+  // the download starts from the button (ModelPanel), never by itself.
+  const model = useMemo(() => (browser ? (givenModel ?? browserModel()) : null), [browser, givenModel]);
+  const store = model ?? NO_MODEL;
+  const modelState = useSyncExternalStore(store.subscribe, store.getState);
+  useEffect(() => {
+    model?.init();
+  }, [model]);
+  const backend = useMemo(() => (model ? browserBackend(model) : SERVER_BACKEND), [model]);
   // Hosted web version only: the user must agree to the host's terms before a document is
   // sent (ConsentDialog). Local mode never asks. The dialog opens by itself on the start
   // screen; closed without agreeing, the start screen offers to open it again.
@@ -84,10 +126,11 @@ export function App() {
   };
 
   useEffect(() => {
+    if (browser) return; // no backend to ask
     fetchHealth()
       .then(setHealth)
       .catch(() => setHealthFailed(true));
-  }, []);
+  }, [browser]);
 
   // After a view change, move focus to the new view's heading (id "page-title"), so
   // keyboard and screen reader users start at the top of what they asked for, and set the
@@ -144,7 +187,7 @@ export function App() {
     main?.focus({ preventScroll: true });
     main?.scrollIntoView({ block: "start" });
   };
-  const version = health ? `v${health.version}` : null;
+  const version = browser ? `v${__APP_VERSION__}` : health ? `v${health.version}` : null;
 
   return (
     <div className="cx-page">
@@ -199,15 +242,22 @@ export function App() {
           <ResultView result={result} deployment={deployment} onNew={() => setResult(null)} />
         ) : (
           <StartScreen
+            backend={backend}
             onResult={setResult}
             text={draft}
             onTextChange={setDraft}
-            maxBytes={health?.limits.max_upload_bytes}
+            maxBytes={browser ? MAX_UPLOAD_BYTES : health?.limits.max_upload_bytes}
             serverDown={healthFailed}
             deployment={deployment}
             onDownload={() => open("download")}
             locked={consentNeeded}
             onShowConsent={() => setConsentOpen(true)}
+            modelPanel={
+              model && modelState ? (
+                <ModelPanel state={modelState} onDownload={() => model.download()} onRemove={() => model.remove()} />
+              ) : undefined
+            }
+            modelReady={!model || modelState?.kind === "ready"}
           />
         )}
       </main>

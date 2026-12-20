@@ -6,7 +6,7 @@ any change to the text pipeline (clause splitting, cleaning, masking, decoding, 
 cleaning, language check, scope warning, topic tables), then run the frontend tests to see
 whether the TypeScript ports still agree. Offline: no model, no network.
 
-Run: ``uv run python scripts/write_parity_fixture.py``
+Run: ``uv run --group app python scripts/write_parity_fixture.py``
 """
 
 from __future__ import annotations

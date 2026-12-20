@@ -3,7 +3,7 @@
 ``frontend/src/core/__fixtures__/parity.json`` holds Python input -> output pairs that the
 TypeScript ports are tested against (``clause_xray.app.parity``). If a Python rule changes
 and the fixture is not rebuilt, the frontend tests would still pass against stale answers:
-this test catches that. Fix: ``uv run python scripts/write_parity_fixture.py``,
+this test catches that. Fix: ``uv run --group app python scripts/write_parity_fixture.py``,
 then run the frontend tests.
 """
 
@@ -11,10 +11,13 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from clause_xray.app import parity
 
 
 def test_fixture_matches_the_python_implementation():
+    pytest.importorskip("pypdf")  # the PDF cases need the "app" dependency group
     assert parity.FIXTURE_PATH.is_file(), "run scripts/write_parity_fixture.py"
     committed = json.loads(parity.FIXTURE_PATH.read_text(encoding="utf-8"))
     fresh = json.loads(json.dumps(parity.build_fixture(), ensure_ascii=False))
