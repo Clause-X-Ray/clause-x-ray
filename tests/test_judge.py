@@ -252,3 +252,25 @@ def test_failed_requests_do_not_shrink_the_overhead_estimate():
 ])
 def test_env_lines(line, value):
     assert judge._env_value(line, "GEMINI_API_KEY") == value
+
+
+def test_a_per_day_429_stops_the_judge_cleanly(tmp_path):
+    """Same clean stop as the labeller (shared ``run_resumable``): no retries, no error row, no raise."""
+    per_day = http_error(429, details={"error": {"details": [{"violations": [
+        {"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}]}})
+
+    class QuotaAfterOne(FakeDecisions):
+        def create(self, model, input, questions):
+            if self.calls:
+                self.calls.append(input)
+                raise per_day
+            return super().create(model, input, questions)
+
+    client = FakeClient()
+    client.decisions = QuotaAfterOne()
+    slept = []
+    out = judge.judge_clauses(frame(["zahlung", "zahlung 2", "zahlung 3"]), tmp_path, "t", client=client,
+                              tpm=10**9, rpm=10**6, sleep=slept.append)
+    assert len(client.decisions.calls) == 2 and slept == []
+    assert out["judge"].tolist() == ["payment"] and out.attrs["stopped_for_the_day"]
+    assert len(pd.read_csv(judge.results_path(tmp_path, "t"))) == 1
