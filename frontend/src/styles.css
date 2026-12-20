@@ -170,6 +170,7 @@ body {
 }
 .cx-header-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -809,4 +810,93 @@ body {
 }
 .cx-disclaimer svg {
   flex-shrink: 0;
+}
+
+/* ---- Background grid (BackgroundGrid.tsx) ------------------------------------------- */
+
+/* A light box under the film: 1px lines, every 5th line stronger. Thin hard-stop lines
+   (1px colour, then transparent), not a colour gradient. Fixed behind everything; the
+   content sits on solid surfaces, so the lines never run under text. */
+.cx-grid,
+.cx-grid-lamp {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+.cx-grid {
+  z-index: -1;
+  --cell: 24px;
+  --major: calc(var(--cell) * 5);
+  background-image:
+    linear-gradient(to right, var(--cx-grid-major) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--cx-grid-major) 1px, transparent 1px),
+    linear-gradient(to right, var(--cx-grid-minor) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--cx-grid-minor) 1px, transparent 1px);
+  background-size:
+    var(--major) var(--major),
+    var(--major) var(--major),
+    var(--cell) var(--cell),
+    var(--cell) var(--cell);
+}
+/* Phones: smaller cells, so the grid looks equally dense on a small screen. */
+@media (max-width: 48em) {
+  .cx-grid {
+    --cell: 16px;
+  }
+}
+/* The lamp: the same grid in stronger lines, visible only in a soft circle around the
+   pointer (radial mask at --cx-x / --cx-y, set by BackgroundGrid). Fades in and out. */
+.cx-grid-lamp {
+  background-image:
+    linear-gradient(to right, var(--cx-grid-lamp-major) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--cx-grid-lamp-major) 1px, transparent 1px),
+    linear-gradient(to right, var(--cx-grid-lamp-minor) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--cx-grid-lamp-minor) 1px, transparent 1px);
+  background-size: inherit;
+  -webkit-mask-image: radial-gradient(circle 190px at var(--cx-x, -999px) var(--cx-y, -999px), #000 0, transparent 100%);
+  mask-image: radial-gradient(circle 190px at var(--cx-x, -999px) var(--cx-y, -999px), #000 0, transparent 100%);
+  opacity: 0;
+  transition: opacity 200ms ease-out;
+}
+.cx-grid-lamp[data-on="true"] {
+  opacity: 1;
+}
+/* Touch screens and reduced motion: static grid only (the component adds no listener). */
+@media (hover: none), (pointer: coarse), (prefers-reduced-motion: reduce) {
+  .cx-grid-lamp {
+    display: none;
+  }
+}
+
+/* Solid reading surfaces over the grid: the reading column of the start and info pages
+   (a sheet on the light box, with hairline edges on wider screens) and the document column
+   of the result. Cards, overview, text field and notices already have their own. */
+body {
+  background: var(--cx-surface);
+}
+.cx-narrow {
+  background: var(--cx-surface);
+  padding-bottom: 48px;
+}
+@media (min-width: 48em) {
+  .cx-narrow {
+    border-left: 1px solid var(--cx-outline-variant);
+    border-right: 1px solid var(--cx-outline-variant);
+  }
+}
+.cx-document {
+  background: var(--cx-surface);
+}
+.cx-footer {
+  margin-top: 0;
+}
+/* The reading sheet reaches down to the footer even on short pages. */
+.cx-main {
+  display: flex;
+  flex-direction: column;
+}
+.cx-narrow,
+.cx-result {
+  flex: 1;
+  width: 100%;
 }

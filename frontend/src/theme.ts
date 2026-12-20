@@ -37,6 +37,13 @@ const light = {
   // Logo lockup colours (the logo sheet's light panel).
   "logo-ink": "#0E1A24",
   "logo-accent": "#1D5872",
+  // Background grid (BackgroundGrid.tsx): outline-variant lines, very faint; every 5th line
+  // a little stronger; the "lamp" near the pointer uses outline, still faint. Lines only,
+  // never under text (content sits on solid surfaces).
+  "grid-minor": "rgba(193, 199, 207, 0.25)",
+  "grid-major": "rgba(193, 199, 207, 0.5)",
+  "grid-lamp-minor": "rgba(110, 116, 123, 0.22)",
+  "grid-lamp-major": "rgba(110, 116, 123, 0.4)",
 };
 
 const dark: typeof light = {
@@ -63,6 +70,10 @@ const dark: typeof light = {
   "on-error-container": "#FFDAD6",
   "logo-ink": "#E6EEF4",
   "logo-accent": "#3D8EB0",
+  "grid-minor": "rgba(65, 71, 78, 0.35)",
+  "grid-major": "rgba(65, 71, 78, 0.7)",
+  "grid-lamp-minor": "rgba(139, 145, 153, 0.2)",
+  "grid-lamp-major": "rgba(139, 145, 153, 0.36)",
 };
 
 // Topic group tints, used only for small marks (Röntgenbild strip, swatches, badge dots),

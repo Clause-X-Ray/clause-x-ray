@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { fetchHealth, type ClassifyResult, type Health } from "./api";
+import { BackgroundGrid } from "./BackgroundGrid";
 import { DownloadPage } from "./DownloadPage";
 import { ContributeLink, GitHubStarLink } from "./ExternalLinks";
 import { HowItWorksPage } from "./HowItWorksPage";
@@ -94,6 +95,7 @@ export function App() {
 
   return (
     <div className="cx-page">
+      <BackgroundGrid />
       <header className="cx-header">
         <div className="cx-bar">
           <button type="button" className="cx-brand" onClick={() => open("app")}>
