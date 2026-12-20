@@ -87,11 +87,22 @@ The threshold is set so that AGB-DE test stays near 5% false alarms, as for the 
 
 ---
 
-## Open decisions
+## Step 3b: Relabel AGB-DE conflicts
 
-1. Which candidates go into the first round. After step 1, proposed: `termination` + `userObligations` (both in 20+ shops). The alternative is `termination` alone, if the AGB-DE conflict of `userObligations` (decision 5) is not acceptable.
-2. Whether to run the judge again with the new topics as pre-labels (step 2).
-3. Which shops are the evaluation shops. Proposed in the codebook: joyn.de, mcfit.com, sofatutor.com, blinkist.com, kleinanzeigen.de, hellofresh.de, zalando.de, tui.com.
-4. Whether to label in the notebook or in a spreadsheet.
-5. *New after step 1:* how to treat AGB-DE clauses whose gold label contradicts the codebook (listed in the codebook). Proposed: keep the gold labels, so AGB-DE test stays comparable. Also report AGB-DE test macro-F1 without those clauses, so a drop caused by the conflict shows as such.
-6. *New after step 1:* whether the hard negatives (step 2) come mainly from the merged candidates (account, availability, booking changes, marketplace role). Proposed: yes; they are the clauses the judge flagged although they have an existing topic.
+After the new topics work on the collected shops: relabel the AGB-DE clauses whose gold label contradicts the codebook (user's decision, 2026-12-20). The changes are kept in `data/labels/agbde_relabels.csv`; the original labels are never overwritten. Then retrain the new rows and report AGB-DE test against both the original and the relabelled labels. Details in [the codebook](codebook.md#relabelling-agb-de).
+
+---
+
+## Decisions
+
+Decided (user, 2026-12-20):
+- First round: `termination` + `userObligations`.
+- Training and testing use the merged set (`data/merged/clauses.csv`).
+- AGB-DE conflicts are relabelled with the new topics (step 3b), not kept.
+- Availability, including uptime promises, goes to liability. The special termination right after a price or terms change goes to termination, unless the clause is mainly the change procedure.
+
+Still open:
+1. Whether to run the judge again with the new topics as pre-labels (step 2).
+2. Which shops are the evaluation shops. Proposed in the codebook: joyn.de, mcfit.com, sofatutor.com, blinkist.com, kleinanzeigen.de, hellofresh.de, zalando.de, tui.com.
+3. Whether to label in the notebook or in a spreadsheet.
+4. Whether the hard negatives (step 2) come mainly from the merged candidates (account, availability, booking changes, marketplace role). Proposed: yes.

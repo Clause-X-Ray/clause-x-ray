@@ -28,7 +28,7 @@ AGB-DE: Braun & Matthes, ACL 2024, CC BY-SA 4.0. AGB-DE clause ids (`agbde-…`)
 
 Flagged counts come from one ordered set of keyword rules, so each flagged clause is counted once. Keyword hits over all collected clauses overlap between candidates.
 
-**Proposed first round: `termination` and `userObligations`.** Both appear in more than 20 shops and 12 or more sectors, and both have a definition that separates them from the existing topics. `termination` does not conflict with any AGB-DE test label. `userObligations` conflicts with about 6 AGB-DE test labels, see [its section](#userobligations--nutzungsregeln-und-pflichten-der-nutzer). If that is not acceptable, the first round is `termination` alone.
+**First round: `termination` and `userObligations`** (user's decision, 2026-12-20). Both appear in more than 20 shops and 12 or more sectors, and both have a definition that separates them from the existing topics. The AGB-DE clauses whose gold label contradicts them are relabelled after the new topics are in, see [Relabelling AGB-DE](#relabelling-agb-de).
 
 ---
 
@@ -53,15 +53,15 @@ Flagged counts come from one ordered set of keyword rules, so each flagged claus
 | Voluntary return rights for goods ("freiwilliges Rückgaberecht") | withdrawal (AGB-DE practice) |
 | Cancelling or changing one order or one booking (a ticket, a car booking, a class) | conclusionOfContract |
 | The company refusing or cancelling an order before it is carried out | conclusionOfContract (AGB-DE: "the company's own withdrawal") |
-| Price adjustments, including the customer's special right to terminate because of them | prices |
-| Changes to the terms, including the customer's right to object or terminate because of them | changes |
+| How prices are adjusted (notice, amount, effective date), when the termination right is only mentioned in passing | prices |
+| How the terms are changed (notice, objection), when the termination right is only mentioned in passing | changes |
 | Ending an instalment or financing arrangement attached to a purchase | payment (AGB-DE practice, e.g. agbde-3395, test) |
 | Suspending access as a sanction without ending the contract | userObligations |
 
 **Boundary rules**
 - **vs withdrawal.** *Is it the statutory right of withdrawal (14 days, "Widerruf", no reason needed, model form)?* → withdrawal. *Is it ending an ongoing contract by notice, at the end of a term, or for good cause?* → termination. A clause that only says the two rights co-exist goes to whichever right it explains.
 - **vs conclusionOfContract.** *Is it about how the contract comes about, or about one order or booking?* → conclusionOfContract. *Is it about how long the contract runs and how it ends?* → termination. "The contract starts with registration and runs indefinitely": the term is the main subject → termination. "The contract is concluded when you click 'Buy'" → conclusionOfContract.
-- **vs changes / prices.** *Does the clause set out how the company changes terms or prices (notice, objection, the special termination right that follows)?* → changes or prices. *Is it about the regular term and notice of the contract?* → termination.
+- **vs changes / prices.** *Is the clause mainly about the customer's right to end the contract, including the special termination right after a price or terms change (Sonderkündigungsrecht)?* → termination. *Is it mainly about how the company changes prices or terms (notice period, amount, objection), with the termination right only as one sentence among others?* → prices or changes. When both weigh the same, prefer termination: for the reader, the way out of the contract is what matters (user's decision, 2026-12-20).
 - **vs payment.** *Is the subject what is paid or when (fees during a pause, the first payment after a trial)?* → payment, but only if the clause does not also set the term. Trial-to-paid conversion with a due date → termination (the conversion is the main subject).
 - **vs applicability.** Clauses that say these terms apply to a membership → applicability; the duration of that membership → termination.
 
@@ -89,7 +89,7 @@ Flagged counts come from one ordered set of keyword rules, so each flagged claus
 - agbde-111 and agbde-112 (heading "6. Laufzeit und Kündigung", fixed term and automatic renewal, termination for good cause) and agbde-199 ("Wie kann ich mein Schließfach kündigen") are gold **withdrawal**;
 - agbde-1461 (term of a paid membership programme) is gold **applicability**.
 
-All four are in the training/validation part (dev), none in test. Under this codebook they would be `termination`. They are left as they are: 4 of 2,966 dev clauses, and changing them would break comparability with notebooks 01-05. They are listed here so the training step can drop or down-weight them if they disturb the new row.
+All four are in the training/validation part (dev), none in test. Under this codebook they are `termination` and get relabelled, see [Relabelling AGB-DE](#relabelling-agb-de).
 
 **Estimate.** About 140-160 termination clauses in the collected data, from about 20 shops in 12 sectors: 191 keyword hits in 22 shops, and about three quarters of the hits read were termination. With at most 5 per shop, about 85 positives are available before the evaluation shops are taken out, about 45-55 after. Step 2's target of 30-50 is realistic.
 
@@ -152,7 +152,7 @@ All four are in the training/validation part (dev), none in test. Under this cod
 - **codeOfConduct**: agbde-1053, agbde-1054 (dev: use the website only for lawful orders), agbde-1181 (test: no resale), and a few product-care duties;
 - **intellectualProperty**, when the rule protects content.
 
-About 6 AGB-DE **test** clauses would be `userObligations` under this codebook: agbde-3492 to agbde-3497 (except 3493, which is about the publication name), and arguably agbde-1181. gbert gets only one of them right today (agbde-3496), so the measured cost on the 22 topics is at most about one clause. The dev conflicts are about 10 clauses. As for termination, they are left as they are and listed for the training step. This needs the user's decision, see [open questions](#open-questions-for-the-user).
+About 6 AGB-DE **test** clauses would be `userObligations` under this codebook: agbde-3492 to agbde-3497 (except 3493, which is about the publication name), and arguably agbde-1181. gbert gets only one of them right today (agbde-3496), so the measured cost on the 22 topics is at most about one clause. The dev conflicts are about 10 clauses. All of them get relabelled, see [Relabelling AGB-DE](#relabelling-agb-de).
 
 **Estimate.** About 120-150 clauses in the collected data, from about 22 shops in 16 sectors: 208 keyword hits in 27 shops, including moderation, and about two thirds of the hits read were user obligations. With at most 5 per shop, about 100 positives are available before the evaluation shops, about 45-60 after. The 30-50 target is realistic.
 
@@ -178,14 +178,14 @@ A new account topic would contradict six test labels, two of which gbert gets ri
 
 ### Availability, maintenance, technical requirements: merge
 
-**Why.** These clauses come from about 15 service shops, more than the 2 the heading words suggested. AGB-DE's practice is clear, though: "best effort, no guarantee of uninterrupted availability" is **liability** (agbde-115 to -118 dev, agbde-1804 dev, agbde-1205 **test**, which gbert gets right). What is left, mainly technical requirements, uptime levels and support, describes the service. The judge already picks **description** for most of these (33 of 55).
+**Why.** These clauses come from about 15 service shops, more than the 2 the heading words suggested. AGB-DE's practice is clear, though: "best effort, no guarantee of uninterrupted availability" is **liability** (agbde-115 to -118 dev, agbde-1804 dev, agbde-1205 **test**, which gbert gets right). What is left, mainly technical requirements and support, describes the service; uptime levels go to liability with the rest of availability. The judge already picks **description** for most of these (33 of 55).
 
 **Rules for labelling.**
-- The service may be interrupted, no guarantee of uninterrupted or error-free use, no claims for downtime, maintenance interruptions → liability.
-- What is provided: uptime level, maintenance windows, support hours and channels, required devices, browsers or bandwidth, regions where the service works → description.
+- Availability of the service, whether limited or promised: the service may be interrupted, no guarantee of uninterrupted or error-free use, no claims for downtime, maintenance interruptions and windows, **uptime levels such as "99% availability"** → liability. Availability decides what the company owes when the service is down, so it sits with liability, as AGB-DE does (user's decision, 2026-12-20).
+- What is provided apart from availability: support hours and channels, required devices, browsers or bandwidth, regions where the service works → description.
 - Product availability ("solange der Vorrat reicht") stays with conclusionOfContract or delivery as in AGB-DE.
 
-**What would change it.** The rule leaves some odd labels: an uptime promise of 99% reads badly as "Leistungsbeschreibung". If the labelled description and liability clauses from the collected shops turn out to be mostly service availability (say more than 40 clauses from more than 8 shops), a `serviceAvailability` topic is worth testing in the second round. It would conflict with about 6 AGB-DE liability labels (1 in test).
+**What would change it.** If the labelled liability and description clauses from the collected shops turn out to be mostly service availability (say more than 40 clauses from more than 8 shops), a `serviceAvailability` topic is worth testing in the second round. It would conflict with about 6 AGB-DE liability labels (1 in test).
 
 ### Platform role and ranking: split
 
@@ -249,7 +249,7 @@ Rough sizes of the 912 flagged clauses under this codebook. Each clause is count
 **Ambiguous patterns and how to label them**
 - *"Laufzeit und Kündigung" in a statutory withdrawal section, or the reverse.* Go by the content of the clause, not the heading. Headings in the collected shops often cover two subjects ("Vertragsschluss, Laufzeit, Automatische Verlängerung").
 - *A cancellation route serves both rights* (e.g. "you can withdraw or cancel in your account"). If the clause describes the statutory withdrawal, label it withdrawal; if it describes ordinary cancellation, label it termination; if it gives both equally, use termination only when the clause is about a subscription, and withdrawal otherwise.
-- *Special termination right after a price or terms change* → prices or changes (the change procedure is the main subject).
+- *Special termination right after a price or terms change* → termination when the clause is mainly about that right; prices or changes only when the clause is mainly the change procedure and the right is a side remark. Tie → termination.
 - *"Kündigung" of an instalment purchase or financing* → payment (AGB-DE practice).
 - *Termination for good cause with the list of breaches* → termination, even though the list is about user conduct. *Blocking access for the same breaches* → userObligations.
 - *"Die Mitgliedschaft ist nicht übertragbar"* → userObligations (who may use the service), not termination.
@@ -296,9 +296,28 @@ Hits are keyword matches, about three quarters (termination) and two thirds (use
 
 ---
 
-## Open questions for the user
+## Relabelling AGB-DE
 
-1. **AGB-DE clauses whose gold label contradicts this codebook** (4 dev for termination; about 6 test and 10 dev for userObligations). Proposal: keep the gold labels, so AGB-DE test stays comparable. Also report AGB-DE test macro-F1 on the subset without the listed clauses, so a drop caused by the conflict is visible as such.
-2. **First round: `termination` + `userObligations`, or `termination` alone.** The second topic has strong evidence but the test conflict above.
-3. **The evaluation shops** above.
-4. Whether the merged candidates (account, availability, booking, platform role) get labelled as hard negatives in step 2. Proposal: yes, about 100 clauses as planned, chosen mostly from these groups. They are exactly the clauses the judge flagged although they have an existing topic.
+**Decision (user, 2026-12-20).** AGB-DE clauses whose gold label contradicts this codebook are relabelled with the new topics, after `termination` and `userObligations` are added. Otherwise the model would learn from AGB-DE that the same kind of clause belongs to withdrawal or personalData, against the collected labels.
+
+**How.**
+- Every AGB-DE clause is checked against the codebook, not only the ones listed above: search the dev and test clauses with the keyword patterns of both topics and read the hits. The lists above are the ones found so far (4 dev for termination; about 6 test and 10 dev for userObligations).
+- Changes go into a separate file, `data/labels/agbde_relabels.csv` (`id`, `old_topic`, `new_topic`, `reason`), committed. The AGB-DE download itself is never edited, so the original labels stay available and every change is visible.
+- The merged dataset applies the file when it is built, and keeps the original label in its own column.
+- AGB-DE is CC-BY-SA 4.0: the relabelled version is a derivative, so it keeps the attribution and the same licence, and the datasheet says what was changed.
+
+**Scores.** The relabelling changes AGB-DE test, so from then on results are reported twice: against the original gold labels (comparable with notebooks 03-05) and against the relabelled ones. The number of relabelled test clauses is given next to them.
+
+---
+
+## Decisions and open questions
+
+Decided (user, 2026-12-20):
+1. First round: `termination` + `userObligations`.
+2. AGB-DE conflicts: relabel with the new topics, see [Relabelling AGB-DE](#relabelling-agb-de).
+3. Availability, including uptime promises such as "99%", goes to liability.
+4. The special termination right after a price or terms change goes to termination, unless the clause is mainly the change procedure (then prices or changes).
+
+Still open:
+1. **The evaluation shops** above.
+2. Whether the merged candidates (account, availability, booking, platform role) get labelled as hard negatives in step 2. Proposal: yes, about 100 clauses as planned, chosen mostly from these groups. They are exactly the clauses the judge flagged although they have an existing topic.
