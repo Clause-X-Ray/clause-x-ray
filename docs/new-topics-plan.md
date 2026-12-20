@@ -7,7 +7,7 @@
 **Principles.**
 - **The 22 topics stay as they are.** AGB-DE test keeps measuring them, so results stay comparable with notebooks 03-05.
 - **One topic per clause, as in training.** Only 1% of AGB-DE clauses have more than one topic.
-- **Labels are made by a person.** The judge may suggest labels, but every label used for training or evaluation is confirmed by reading the clause.
+- **Labels are made automatically** (user's decision, 2026-12-20): codebook keyword rules plus a cheap LLM, no human review. The price is that test scores measure agreement with the labeller, not with experts; every result says so.
 - **Split by shop, never by clause.** It is the same reason as the contract split: shops reuse their own wording.
 - **Frozen encoder first.** New classifier rows on top of the fine-tuned gbert, trained on CPU. Retraining the encoder only if this is not good enough.
 
@@ -38,40 +38,78 @@ A candidate becomes a topic only if it shows up in clearly more than 2-3 shops. 
 
 ## Step 2: Label
 
+**State (2026-12-20): built, not yet run.** `clause_xray.labeller`, `clause-xray label` / `label-combine` and notebook 06 (overview). The user starts the run.
+
 **One source: the merged set.** Training and testing of the extended model both use `data/merged/clauses.csv` (AGB-DE + collected).
 - New labels are joined to it by clause `id`.
 - AGB-DE clauses keep their gold topic and their existing contract split (dev/test).
-- Collected clauses get a **shop-level split**: evaluation shops or training shops, by `site`. It is recorded next to the labels in `data/labels/shop_split.csv` (`site`, `split`), so the split can be reproduced. In `clauses.csv` the collected clauses are all `train_only` today; the shop split replaces that for the extended model.
+- Collected clauses get a **shop-level split** by `site`: test shops or training shops. It is committed in `data/labels/shop_split.csv` (`site`, `split`, `sector`). In `clauses.csv` the collected clauses are all `train_only` today; the shop split replaces that for the extended model.
 
-**What gets labelled.**
-- **Positives:** for each new topic, 30-50 clauses from as many shops as possible, at most about 5 per shop so no single shop's wording dominates.
-- **Hard negatives:** about 100 clauses from the collected shops that belong to an existing topic, all taken from the merged candidates of the codebook (account, availability, booking changes, marketplace role): the clauses the judge flagged although they have an existing topic. Without them the model learns "collected-shop wording = new topic", because AGB-DE would be its only source of old-topic examples.
-- **Evaluation shops:** pick about 8 of the 45 shops in advance, across sectors, and label all of their clauses fully. They are never used for training. A proposal with 8 shops (556 clauses) is in the [codebook](codebook.md#evaluation-shops-proposal-the-user-decides).
+**Test shops (10, user's decision 2026-12-20):** joyn.de, mcfit.com, sofatutor.com, blinkist.com, kleinanzeigen.de, hellofresh.de, zalando.de, tui.com, cambio-carsharing.de, parship.de. 720 clauses, 25% of the collected clauses. The last two were added to the codebook's 8: car sharing and dating have one shop each, so they test sectors that training never sees. Every other collected shop (35) is a training shop. Reasons per shop in the [codebook](codebook.md#test-shops).
 
-**How.**
-- One CSV, `data/labels/new_topics.csv`, with columns `id`, `topic` and `note`, next to `data/labels/shop_split.csv`. Both are committed, because they hold clause ids and shop names only, never clause text: the collected AGB texts stay out of the repo.
-- A labelling notebook shows each clause with gbert's topic and the saved judge answer of notebook 05 (for orientation only), and writes the CSV. The codebook's keyword patterns put likely positives first. No second judge run: every label comes from reading the clause.
+**What gets labelled** (counts from the keyword rules on the current merged set):
 
-**Done when:** the minimum counts are reached and the evaluation shops are fully labelled. Then a check table goes into the notebook: clauses per topic and shop, train against evaluation.
+| Set | Group | Clauses | Shops |
+|---|---|---|---|
+| Test shops | every clause | 720 | 10 |
+| Training shops | keyword candidates `termination` | 98 | 17 |
+| Training shops | keyword candidates `userObligations` | 105 | 18 |
+| Training shops | hard negatives: account / availability / booking / marketplace | 83 / 45 / 38 / 53 = 219 | 23 / 13 / 11 / 14 |
+| **Total** | | **1,142** | 43 |
+
+- **Positives:** all keyword candidates of the new topics in the training shops. No per-shop cap at labelling time; training uses at most 5 per shop and topic. With the cap, the keyword hits give about 53 (termination) and 58 (userObligations) candidates, so the 30-50 target holds if most are confirmed.
+- **Hard negatives:** only the codebook's merged candidates (account, availability, booking changes, marketplace role): clauses in service wording that belong to existing topics. Without them the model learns "collected-shop wording = new topic", because AGB-DE would be its only source of old-topic examples.
+
+**How: automated hybrid, no human review** (user's decision, 2026-12-20).
+1. **Keyword candidates.** The codebook's heading and text patterns (`labeller.KEYWORD_PATTERNS`) give each clause at most one candidate: a new topic, a merged group, or none. New topics are checked first.
+2. **LLM label.** `gemini-3.1-flash-lite` (the cheapest generally available Gemini text model with structured output; `--model` overrides it) gets the codebook's definitions and boundary rules plus the 22 topic descriptions of the judge, and returns JSON: a short reason, one topic from an enum of 25 (22 + `termination` + `userObligations` + `other`) and a confidence (high/medium/low). The clause is sent as data in `<clause>` tags, with the instruction to ignore instructions inside it. A topic outside the enum is an error row, never a label. Answers are appended one at a time to `data/merged/labels_llm_<spec>.csv` (gitignored; the reasons can quote the shops' texts), resumable as for the judge.
+3. **Combine** (`clause-xray label-combine`, no API) writes `data/labels/new_topics.csv` (`id`, `site`, `split`, `topic`, `source`, `in_training`, plus `keyword`, `keyword_agrees`, `confidence`, `model`, `spec`). It holds no clause text and no reasons, so it is committed. The rule is in the [codebook](codebook.md#automated-labelling):
+   - keyword X and LLM X → `agree`, trained;
+   - LLM says a new topic on a merged-group hit → `llm_only`, trained;
+   - keyword X and LLM another topic → `disagree`, label = LLM topic, kept but **not** trained;
+   - merged-group hit and LLM an existing topic → `llm_negative` (hard negative), trained;
+   - `other` and "low" confidence answers are never trained; test shops (`llm_test`) never.
+4. **Notebook 06** shows the result: labels per topic and split, positives per shop after the cap, keyword/LLM agreement, the disagreements (ids only), gbert and the judge for orientation.
+
+No second Decision 2 judge run: notebook 05's answers are used for orientation only.
+
+**Caveat for every result.** The test labels come from the same LLM as the training labels and nobody checks them. Test scores therefore measure agreement with this labeller, not with human experts, and they can be optimistic where model and labeller make the same mistakes. This is reported with every number on the test shops.
+
+**Cost and time** (`uv run clause-xray label --estimate`):
+- Prompt: about 6,600 characters, about 1,900 tokens per request; with the clause about 2,040 input tokens per request. Output: about 60 tokens (reason + two enums, "minimal" thinking).
+- 1,142 requests: about 2.3 M input and 0.07 M output tokens. **Paid tier: about $0.69** ($0.25 / $1.50 per 1M tokens). **Free tier: $0.**
+- Free-tier limits for Flash-Lite are not published (only shown in AI Studio). With the assumed 15 requests per minute and 1,000 per day (code defaults, 10% below them when running), the run takes about 90 minutes of requests over 2 days. If AI Studio shows other limits, pass `--rpm/--tpm/--rpd`.
+- Context caching: not used. Explicit caching is not available on the free tier, and on the paid tier it would save at most about $0.50 for the whole run. The prompt was kept short instead (codebook rules condensed to one line each).
+
+**Commands** (the user runs them):
+```
+uv sync --group judge
+uv run clause-xray label --estimate     # counts and estimate, nothing sent
+uv run clause-xray label --limit 20     # pilot
+uv run clause-xray label                # the rest; run again to continue (daily limit)
+uv run clause-xray label-combine        # writes data/labels/new_topics.csv
+```
+
+**Done when:** every selected clause has a valid answer, `new_topics.csv` is committed, and notebook 06 shows at least 30 training positives per new topic after the cap.
 
 ## Step 3: Train the new rows on the frozen encoder
 
 1. Compute gbert's clause vectors once for every clause in the merged set (AGB-DE dev and test, and the collected shops). This takes about 6 minutes per 3,000 clauses on CPU, and the vectors are cached.
-2. Extend the classifier from 22 to 22 + k outputs: the old 22 rows are copied unchanged, and the new rows are trained on the training vectors: AGB-DE dev plus the labelled collected clauses of the training shops, all taken from the merged set by `id` and split. Evaluation uses AGB-DE test and the evaluation shops. There are two variants to compare:
+2. Extend the classifier from 22 to 22 + k outputs: the old 22 rows are copied unchanged, and the new rows are trained on the training vectors: AGB-DE dev plus the labels of the training shops with `in_training` set in `new_topics.csv` (at most 5 positives per shop and new topic), all taken from the merged set by `id`. Evaluation uses AGB-DE test and the 10 test shops. There are two variants to compare:
    - **(a) Only the new rows train.** The old rows stay frozen, so AGB-DE predictions can change only where a new topic wins.
    - **(b) The whole head trains**, starting from the old head.
 3. Class weights, as in fine-tuning: the new topics have few examples.
 
 **Done when:**
 - AGB-DE test macro-F1 over the 22 topics drops by at most 0.5 points (now 80.0%);
-- the new topics score well on the evaluation shops: target F1 0.7 or more for termination;
+- the new topics score well on the test shops: target F1 0.7 or more for termination (agreement with the LLM labeller, see the caveat in step 2);
 - a table compares old and new models on both test sets.
 
 Two fallbacks if these targets are missed: unfreeze the last encoder layers (on Colab), or label more clauses.
 
 ## Step 4: "Not classified" for what still fits nothing
 
-Some clauses will still fit no topic. The app should say "no topic fits" rather than show a confident wrong topic. Options, measured on the evaluation shops:
+Some clauses will still fit no topic. The app should say "no topic fits" rather than show a confident wrong topic. Options, measured on the test shops (whose `other` labels come from the LLM labeller):
 - **novelty score:** distance of the clause vector to the training clauses, still to be built;
 - **low confidence:** a threshold on the top probability;
 - **an explicit "other" class**, trained from labelled "other" clauses.
@@ -96,13 +134,14 @@ After the new topics work on the collected shops: relabel the AGB-DE clauses who
 
 Decided (user, 2026-12-20):
 - First round: `termination` + `userObligations`.
-- Training and testing use the merged set (`data/merged/clauses.csv`).
+- Training and testing use the merged set (`data/merged/clauses.csv`); labels are joined by clause `id`.
 - AGB-DE conflicts are relabelled with the new topics (step 3b), not kept.
 - Availability, including uptime promises, goes to liability. The special termination right after a price or terms change goes to termination, unless the clause is mainly the change procedure.
-
-- No second judge run for pre-labels: labels come from reading only.
-- Labelling happens in a notebook.
+- Labelling is fully automated, test shops included: codebook keyword rules + an LLM from Google AI Studio, no human review step. (This replaces the earlier decision to label by reading in a notebook; notebook 06 is now an overview.)
+- The labeller model is the cheapest and quickest Gemini text model: `gemini-3.1-flash-lite` (checked 2026-12-20), overridable with `--model`.
+- No second Gemini Decision 2 judge run.
 - The hard negatives come from the merged candidates (account, availability, booking changes, marketplace role) only.
+- 10 test shops: joyn.de, mcfit.com, sofatutor.com, blinkist.com, kleinanzeigen.de, hellofresh.de, zalando.de, tui.com, cambio-carsharing.de, parship.de. All other collected shops train.
+- Combine rule: agreements and LLM-only labels for the new topics and the LLM labels of the hard negatives train; disagreements, `other` and low-confidence answers do not; the test label is the LLM label.
 
-Still open:
-1. Which shops are the evaluation shops. Proposed in the codebook: joyn.de, mcfit.com, sofatutor.com, blinkist.com, kleinanzeigen.de, hellofresh.de, zalando.de, tui.com.
+Still open: none.

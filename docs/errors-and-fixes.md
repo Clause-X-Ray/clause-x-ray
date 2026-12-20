@@ -20,6 +20,14 @@ Newest entries on top. Copy the template below for each new entry.
 
 <!-- Entries go below this line -->
 
+### 2026-12-20: Labeller selection: two `split` columns, and missing titles as NaN
+
+- **Area:** data
+- **Symptom:** the first dry run of the labeller's selection on the merged set failed twice: `AttributeError: 'float' object has no attribute 'lower'` in the keyword tagger, then `ValueError: The column label 'split' is not unique` when sorting the selection.
+- **Cause:** (1) some shops have no clause headings (fitx.de), and pandas reads a missing `title` as NaN, a float, not None. (2) `data/merged/clauses.csv` already has a `split` column (every collected clause is `train_only` there); renaming the shop split to `split` produced a second column with the same name.
+- **Fix:** `labeller.keyword_candidate` treats anything that is not a string as empty; `select_clauses` drops the merged set's `split` before the shop split takes its name. A test covers a NaN title.
+- **Lesson:** the merged set's `split` means the AGB-DE contract split and is meaningless for collected clauses; any new split for collected clauses has to replace it explicitly, never sit next to it.
+
 ### 2026-12-20: Notebook 04 first ran on an outdated merged dataset
 
 - **Area:** data

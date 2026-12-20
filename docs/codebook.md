@@ -91,7 +91,7 @@ Flagged counts come from one ordered set of keyword rules, so each flagged claus
 
 All four are in the training/validation part (dev), none in test. Under this codebook they are `termination` and get relabelled, see [Relabelling AGB-DE](#relabelling-agb-de).
 
-**Estimate.** About 140-160 termination clauses in the collected data, from about 20 shops in 12 sectors: 191 keyword hits in 22 shops, and about three quarters of the hits read were termination. With at most 5 per shop, about 85 positives are available before the evaluation shops are taken out, about 45-55 after. Step 2's target of 30-50 is realistic.
+**Estimate.** About 140-160 termination clauses in the collected data, from about 20 shops in 12 sectors: 191 keyword hits in 22 shops, and about three quarters of the hits read were termination. With at most 5 per shop, about 85 positives are available before the test shops are taken out, about 45-55 after. Step 2's target of 30-50 is realistic.
 
 ---
 
@@ -154,7 +154,7 @@ All four are in the training/validation part (dev), none in test. Under this cod
 
 About 6 AGB-DE **test** clauses would be `userObligations` under this codebook: agbde-3492 to agbde-3497 (except 3493, which is about the publication name), and arguably agbde-1181. gbert gets only one of them right today (agbde-3496), so the measured cost on the 22 topics is at most about one clause. The dev conflicts are about 10 clauses. All of them get relabelled, see [Relabelling AGB-DE](#relabelling-agb-de).
 
-**Estimate.** About 120-150 clauses in the collected data, from about 22 shops in 16 sectors: 208 keyword hits in 27 shops, including moderation, and about two thirds of the hits read were user obligations. With at most 5 per shop, about 100 positives are available before the evaluation shops, about 45-60 after. The 30-50 target is realistic.
+**Estimate.** About 120-150 clauses in the collected data, from about 22 shops in 16 sectors: 208 keyword hits in 27 shops, including moderation, and about two thirds of the hits read were user obligations. With at most 5 per shop, about 100 positives are available before the test shops, about 45-60 after. The 30-50 target is realistic.
 
 ---
 
@@ -264,7 +264,7 @@ Rough sizes of the 912 flagged clauses under this codebook. Each clause is count
 - Sorting by the judge's P(other) puts most positives first: 83% of the termination keyword hits and 67% of the user-obligation hits are flagged.
 
 **Positives available** (keyword hits, then estimated real positives)
-| Topic | Keyword hits | Estimated positives | Shops | With ≤5 per shop, before / after the evaluation shops |
+| Topic | Keyword hits | Estimated positives | Shops | With ≤5 per shop, before / after the test shops |
 |---|---|---|---|---|
 | termination | 191 | 140-160 | ~20 | ~85 / ~45-55 |
 | userObligations | 208 | 120-150 | ~22 | ~100 / ~45-60 |
@@ -272,27 +272,55 @@ Rough sizes of the 912 flagged clauses under this codebook. Each clause is count
 
 ---
 
-## Evaluation shops (proposal, the user decides)
+## Test shops
 
-Eight shops from eight sectors, given by their `site` value in `data/merged/clauses.csv`. All their clauses get labelled, and none of them is used for training.
+**Decision (user, 2026-12-20):** ten shops, given by their `site` value in `data/merged/clauses.csv` and committed in `data/labels/shop_split.csv`. All their clauses get labelled, and none of them is used for training. The first eight are the earlier proposal; car sharing and dating were added by the user.
 
 | `site` | Sector | Clauses | termination hits | userObligations hits | Why |
 |---|---|---|---|---|---|
-| joyn.de | streaming and subscriptions | 82 | 10 | 8 | Typical streaming terms; dazn.com and plus.rtl.de stay in training. |
-| mcfit.com | gyms | 51 | 12 | 7 | Membership terms with pause and house rules; fitx.de and urbansportsclub.com stay in training. |
-| sofatutor.com | education | 62 | 9 | 4 | Subscription with trial and money-back guarantee; simpleclub.com and studienkreis.de stay in training. |
-| blinkist.com | saas and apps | 75 | 11 | 2 | Trial, lifetime access, acceptable use; babbel.com and strato.de (the largest userObligations source) stay in training. |
-| kleinanzeigen.de | marketplaces | 84 | 5 | 21 | Moderation, notice-and-action, account deletion; ebay.de stays in training. |
-| hellofresh.de | groceries and delivery | 71 | 12 | 6 | Goods sold as a subscription: termination against conclusionOfContract and delivery. |
+| joyn.de | streaming and subscriptions | 82 | 8 | 2 | Typical streaming terms; dazn.com and plus.rtl.de stay in training. |
+| mcfit.com | gyms | 51 | 11 | 5 | Membership terms with pause and house rules; fitx.de and urbansportsclub.com stay in training. |
+| sofatutor.com | education | 62 | 9 | 1 | Subscription with trial and money-back guarantee; simpleclub.com and studienkreis.de stay in training. |
+| blinkist.com | saas and apps | 75 | 10 | 2 | Trial, lifetime access, acceptable use; babbel.com and strato.de (the largest userObligations source) stay in training. |
+| kleinanzeigen.de | marketplaces | 84 | 5 | 19 | Moderation, notice-and-action, account deletion; ebay.de stays in training. |
+| hellofresh.de | groceries and delivery | 71 | 10 | 2 | Goods sold as a subscription: termination against conclusionOfContract and delivery. |
 | zalando.de | fashion | 89 | 0 | 3 | Goods shop with hard negatives: voluntary returns, ranking, notice-and-action. Measures false alarms of the new topics. |
-| tui.com | travel | 42 | 0 | 10 | Travel platform: moderation and reporting, ranking, booking terms. |
+| tui.com | travel | 42 | 0 | 12 | Travel platform: moderation and reporting, ranking, booking terms. |
+| cambio-carsharing.de | car sharing | 91 | 4 | 11 | **Unseen sector:** the only car-sharing shop. Framework membership vs single bookings, vehicle use rules. |
+| parship.de | dating | 73 | 8 | 9 | **Unseen sector:** the only dating service. Premium membership with renewal, conduct rules for members. |
 
-Hits are keyword matches, about three quarters (termination) and two thirds (userObligations) of them real.
+Hits are matches of the labeller's keyword rules (`labeller.KEYWORD_PATTERNS`, 2026-12-20), about three quarters (termination) and two thirds (userObligations) of them real.
 
-- **Size.** 556 clauses (19% of the collected clauses) to label fully, with about 45 termination and 40 userObligations positives expected: enough for a first F1 estimate, not for a precise one.
-- **Training check.** Without these shops, the training side keeps about 14 shops with termination clauses (simpleclub.com, strato.de, babbel.com, dazn.com, parship.de, urbansportsclub.com, plus.rtl.de, fitx.de, ebay.de, cambio-carsharing.de, studienkreis.de, zooplus.de, and single clauses elsewhere). It keeps about 15 shops with userObligations clauses (strato.de, babbel.com, urbansportsclub.com, parship.de, lieferando.de, cambio-carsharing.de, flixbus.de, plus.rtl.de, simpleclub.com, myposter.de, zooplus.de, westwing.de, dazn.com, pixum.de, ebay.de). At 5 per shop that is about 45-55 and 45-60 positives: the 30-50 target holds.
-- **Sector coverage.** Every evaluation sector except travel keeps at least one shop in training. Travel keeps holidaycheck.de, which has no clauses of the new topics.
-- **Alternatives.** coffeecircle.com (small webshop with a coffee subscription, 52 clauses) instead of tui.com, if a pure goods shop matters more than the travel platform. dazn.com instead of joyn.de, if a non-German provider's wording should be tested.
+- **Size.** 720 clauses (25% of the collected clauses), with 65 termination and 66 userObligations keyword hits: enough for a first F1 estimate, not for a precise one.
+- **Unseen sectors.** Car sharing and dating have no shop left in training, so they show how the new topics carry over to a sector the model never saw. The other eight test sectors keep at least one training shop, except travel, whose training shop holidaycheck.de has no clauses of the new topics.
+- **Why SaaS is not doubled.** Only three SaaS and app shops exist (babbel.com, blinkist.com, strato.de). Taking a second one out would leave a single SaaS shop in training, and strato.de and babbel.com are the largest sources of training positives.
+- **Training check.** Without these shops, the training side keeps 17 shops with termination keyword hits (98 hits) and 18 with userObligations hits (105). With at most 5 per shop that is about 53 and 58 candidates before the LLM confirms them: the 30-50 target holds if most are real.
+
+---
+
+## Automated labelling
+
+**Decision (user, 2026-12-20):** labelling is fully automated, test shops included, with no human review and no second judge run. It is a hybrid of this codebook's keyword rules and a cheap LLM (`gemini-3.1-flash-lite`), built in `src/clause_xray/labeller.py` and run with `clause-xray label` and `clause-xray label-combine`.
+
+**What is labelled.** Every clause of the test shops; from the training shops every keyword candidate of the two new topics and every hit of the merged candidates (account, availability, booking changes, marketplace role) as hard negatives. 1,142 clauses in all.
+
+**What the LLM sees.** A system prompt with the 22 AGB-DE topic descriptions (as for the judge), the definitions of `termination` and `userObligations`, and the boundary rules of this codebook, each condensed to one line. It answers with JSON: a reason of at most 25 words, one topic out of 25 (22 + 2 + `other`) as an enum, and a confidence (high, medium, low). The clause is marked as data, and instructions inside it are to be ignored.
+
+**Combine rule.** "Keyword X" means the keyword rules tagged the clause as new topic X; a merged group counts as "no new topic".
+
+| Shop | Keyword candidate | LLM topic | Label | `source` | In training |
+|---|---|---|---|---|---|
+| training | new topic X | X | X | `agree` | yes |
+| training | new topic X | anything else | the LLM topic | `disagree` | **no** (kept in the file) |
+| training | merged group | a new topic | the LLM topic | `llm_only` | yes |
+| training | merged group | an existing topic | the LLM topic | `llm_negative` | yes (hard negative) |
+| training | merged group | `other` | `other` | `llm_negative` | no (no "other" class yet) |
+| training | any | any, confidence "low" | the LLM topic | as above | no |
+| test | any | any | the LLM topic | `llm_test` | never |
+
+Why: where keyword and LLM agree, the label rests on two independent signals. An LLM-only new-topic label on a merged-group hit is what the boundary rules predict (e.g. closing the account to end the contract → termination), so it trains too. A disagreement on a keyword candidate is often a known false hit of the keywords (a price-change clause mentioning the notice period), but it can also be an LLM error; leaving it out costs a few examples and keeps doubtful labels out of training. `keyword_agrees` is kept as a column for the test shops too, so notebook 06 can show how often both signals match there.
+
+**Caveat.** The test labels come from the same LLM. Test scores measure agreement with this labeller, not with human experts, and are reported with that note.
 
 ---
 
@@ -317,9 +345,9 @@ Decided (user, 2026-12-20):
 2. AGB-DE conflicts: relabel with the new topics, see [Relabelling AGB-DE](#relabelling-agb-de).
 3. Availability, including uptime promises such as "99%", goes to liability.
 4. The special termination right after a price or terms change goes to termination, unless the clause is mainly the change procedure (then prices or changes).
+5. Labelling is fully automated, test shops included: keyword rules + `gemini-3.1-flash-lite`, no human review, no second judge run. See [Automated labelling](#automated-labelling). (Replaces the earlier plan to label by reading in a notebook.)
+6. The hard negatives come from the merged candidates (account, availability, booking, platform role) only: 219 keyword hits in the training shops.
+7. Ten test shops, see [Test shops](#test-shops).
+8. Combine rule: agreements and LLM-only new-topic labels and the hard negatives' LLM labels train; disagreements, `other` and low-confidence answers do not.
 
-5. Labelling in a notebook, without a second judge run for pre-labels.
-6. The hard negatives come from the merged candidates (account, availability, booking, platform role) only, about 100 clauses. They are exactly the clauses the judge flagged although they have an existing topic.
-
-Still open:
-1. **The evaluation shops** above.
+Still open: none.

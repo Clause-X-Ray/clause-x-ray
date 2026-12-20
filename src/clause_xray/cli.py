@@ -23,6 +23,11 @@ data/merged/ (gitignored), see ``clause_xray.merged``.
 collected clauses against the 22 topics + "other" with Gemini Decision 2, see
 ``clause_xray.judge``. Resumable: run it again to continue; notebook 05 reads its CSVs.
 
+``label`` (needs ``uv sync --group judge`` and GEMINI_API_KEY) labels the clauses of step 2 of
+docs/new-topics-plan.md with keyword rules + a cheap Gemini model, see ``clause_xray.labeller``.
+Resumable like ``judge``; ``label --estimate`` only counts and estimates, without the API.
+``label-combine`` then writes data/labels/new_topics.csv from the saved answers (no API).
+
 Progress goes to the terminal via logging; a full DEBUG log of every run is written to logs/.
 """
 
@@ -164,6 +169,80 @@ def cmd_judge(args: argparse.Namespace) -> int:
         failed += errors
     # Non-zero exit when answers are missing, so scripts notice an incomplete run.
     return 1 if failed else 0
+
+
+def _label_inputs(args: argparse.Namespace):
+    """Merged clauses, shop split and selection for ``label`` and ``label-combine``."""
+    import pandas as pd
+
+    from clause_xray import gemini, labeller
+
+    with step("Load the merged set, the shop split and select the clauses to label"):
+        clauses = gemini.load_merged(args.merged)
+        split = pd.read_csv(args.split_file or labeller.SHOP_SPLIT_CSV)
+        sel = labeller.select_clauses(clauses, split, args.set)
+    with pd.option_context("display.width", 200):
+        log.info("Clauses to label (set %s):\n%s", args.set, labeller.selection_table(sel).to_string())
+    log.info("Total: %d clauses from %d shops", len(sel), sel["site"].nunique())
+    return sel
+
+
+def _log_label_summary(labels) -> None:
+    import pandas as pd
+
+    from clause_xray import labeller
+
+    with pd.option_context("display.width", 200, "display.max_rows", 50):
+        for title, table in labeller.summary_tables(labels).items():
+            log.info("%s:\n%s", title, table.to_string())
+
+
+def cmd_label(args: argparse.Namespace) -> int:
+    from clause_xray import labeller
+
+    rpm, tpm, rpd = args.rpm or labeller.FREE_TIER_RPM, args.tpm or labeller.FREE_TIER_TPM, args.rpd or labeller.FREE_TIER_RPD
+    sel = _label_inputs(args)
+    est = labeller.estimate(sel, model=args.model, rpm=rpm, tpm=tpm, rpd=rpd)
+    log.info("Estimate (before resume, so an upper bound): %s", ", ".join(f"{k} {v}" for k, v in est.items()))
+    if args.estimate:
+        log.info("--estimate: nothing sent")
+        return 0
+    out_dir = args.out or data.REPO_ROOT / "data" / "merged"
+    with step(f"label {args.set} with {args.model}"):
+        answers = labeller.label_clauses(
+            sel, out_dir, args.set, model=args.model, limit=args.limit, retry_errors=args.retry_errors,
+            tpm=int(tpm * 0.9), rpm=max(int(rpm * 0.9), 1), rpd=rpd,
+        )
+    errors = int(answers["error"].notna().sum()) if len(answers) else 0
+    labels = labeller.combine(sel, answers)
+    log.info("Answers: %d of %d selected clauses, %d errors, %d input + %d output tokens saved in total",
+             len(answers), len(sel), errors, int(answers["tokens"].fillna(0).sum()) if len(answers) else 0,
+             int(answers["tokens_out"].fillna(0).sum()) if len(answers) else 0)
+    _log_label_summary(labels)
+    log.info("Next: uv run clause-xray label-combine  (writes %s)", labeller.NEW_TOPICS_CSV)
+    if errors:
+        log.warning("%d clauses have no label (error saved); rerun with --retry-errors", errors)
+    return 1 if errors else 0
+
+
+def cmd_label_combine(args: argparse.Namespace) -> int:
+    from clause_xray import labeller
+
+    sel = _label_inputs(args)
+    out_dir = args.out or data.REPO_ROOT / "data" / "merged"
+    answers = labeller.read_answers(out_dir, args.model)
+    log.info("Answers file %s: %d rows", labeller.answers_path(out_dir, args.model).name, len(answers))
+    with step("Combine keyword candidates and LLM answers"):
+        labels = labeller.combine(sel, answers)
+    missing = len(sel) - len(labels)
+    if missing:
+        log.warning("%d selected clauses have no valid answer and get no label (run `label` again)", missing)
+    path = args.labels_out or labeller.NEW_TOPICS_CSV
+    path.parent.mkdir(parents=True, exist_ok=True)
+    labels.to_csv(path, index=False, lineterminator="\n")
+    log.info("Wrote %s (%d labels, %d in training)", path, len(labels), int(labels["in_training"].sum()))
+    _log_label_summary(labels)
+    return 0
 
 
 def cmd_collect_filter(args: argparse.Namespace) -> int:
@@ -334,6 +413,31 @@ def main(argv: list[str] | None = None) -> int:
     jg.add_argument("--retry-errors", action="store_true", help="judge clauses that failed before again")
     jg.add_argument("--out", type=Path, default=None, help="output folder (default data/merged)")
     jg.set_defaults(func=cmd_judge)
+
+    def label_common(sp: argparse.ArgumentParser) -> None:
+        from clause_xray import labeller
+
+        sp.add_argument("--set", choices=["train", "test", "all"], default="all",
+                        help="training shops (keyword candidates + hard negatives), test shops (all clauses), or both")
+        sp.add_argument("--model", default=labeller.MODEL, help=f"Gemini model id (default {labeller.MODEL})")
+        sp.add_argument("--merged", type=Path, default=None, help="merged clauses CSV (default data/merged/clauses.csv)")
+        sp.add_argument("--split-file", type=Path, default=None, help="shop split CSV (default data/labels/shop_split.csv)")
+        sp.add_argument("--out", type=Path, default=None, help="folder of the answers CSV (default data/merged)")
+
+    lb = sub.add_parser("label", help="label new-topic candidates and the test shops with keywords + Gemini (resumable)")
+    label_common(lb)
+    lb.add_argument("--limit", type=int, default=None, help="label at most N new clauses (pilot)")
+    lb.add_argument("--retry-errors", action="store_true", help="label clauses that failed before again")
+    lb.add_argument("--estimate", action="store_true", help="only count clauses and estimate tokens, time and price")
+    lb.add_argument("--rpm", type=int, default=None, help="requests per minute of your tier (default: assumed free tier)")
+    lb.add_argument("--tpm", type=int, default=None, help="input tokens per minute of your tier")
+    lb.add_argument("--rpd", type=int, default=None, help="requests per day of your tier")
+    lb.set_defaults(func=cmd_label)
+
+    lc = sub.add_parser("label-combine", help="write data/labels/new_topics.csv from the saved answers (no API)")
+    label_common(lc)
+    lc.add_argument("--labels-out", type=Path, default=None, help="output CSV (default data/labels/new_topics.csv)")
+    lc.set_defaults(func=cmd_label_combine)
 
     args = p.parse_args(argv)
     log_path = setup_logging(
