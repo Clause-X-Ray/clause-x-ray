@@ -87,6 +87,12 @@ SECURITY_HEADERS = {
 # ("\u00e4"), so 6 bytes per character always fits MAX_TEXT_CHARS of text. The exact limit
 # is checked on the decoded text.
 MAX_JSON_BYTES = 6 * MAX_TEXT_CHARS
+# Allowance for what a multipart body carries besides the file: boundaries, part headers
+# (with the file name) and maybe a few small fields. Used by the Content-Length pre-check and
+# the streaming check alike, so a file of exactly MAX_UPLOAD_BYTES (the limit the drop zone
+# shows) is accepted. The file's own size is checked separately after parsing, so this
+# slack cannot be used to send a bigger file.
+MULTIPART_OVERHEAD_BYTES = 64 * 1024
 # Messages for the user are German, like the UI (see analyse.InputError).
 TOO_LONG_TEXT = (
     f"Der Text ist länger als {de_int(MAX_TEXT_CHARS)} Zeichen. "
@@ -148,7 +154,7 @@ async def _read_upload(request: Request) -> tuple[str, bytes]:
     """
     parser = MultiPartParser(
         request.headers,
-        _limited(request.stream(), MAX_UPLOAD_BYTES, _too_large_file()),
+        _limited(request.stream(), MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD_BYTES, _too_large_file()),
         max_files=1,
         max_fields=10,
     )
@@ -169,7 +175,12 @@ async def _read_upload(request: Request) -> tuple[str, bytes]:
             raise InputError(
                 "Senden Sie das Dokument als Formularfeld mit dem Namen 'file'.", status_code=400
             )
-        return upload.filename or "", await upload.read()
+        data = await upload.read()
+        # The body limit above includes the multipart overhead; the file itself gets the
+        # exact limit.
+        if len(data) > MAX_UPLOAD_BYTES:
+            raise _too_large_file()
+        return upload.filename or "", data
     finally:
         await form.close()
 
@@ -257,9 +268,9 @@ def create_app(
         # Media types are case-insensitive (RFC 9110): "Multipart/Form-Data" is a file upload.
         content_type = request.headers.get("content-type", "").lower()
         if content_type.startswith("multipart/form-data"):
-            # 64 KB slack for the multipart boundaries and part headers around the file.
+            # Slack for the multipart boundaries and part headers around the file.
             declared = _declared_length(request)
-            if declared is not None and declared > MAX_UPLOAD_BYTES + 64 * 1024:
+            if declared is not None and declared > MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD_BYTES:
                 raise _too_large_file()
             filename, data = await _read_upload(request)
             # pypdf is CPU work: off the event loop, like the model below.

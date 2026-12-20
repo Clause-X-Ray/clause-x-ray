@@ -360,14 +360,54 @@ def test_oversized_upload_is_rejected_by_content_length(client: TestClient):
     assert "größer als" in resp.json()["detail"]
 
 
+@pytest.mark.parametrize("size_delta", [-100, 0])
+def test_file_up_to_exactly_the_upload_limit_passes_the_size_checks(
+    client: TestClient, size_delta: int
+):
+    # The drop zone allows files up to MAX_UPLOAD_BYTES; the multipart overhead must not
+    # push such a file over the limit. Not a real PDF, so after the size checks it is
+    # rejected as unreadable (422), not as too large (413).
+    data = b"%PDF-1.4 " + b"0" * (analyse_mod.MAX_UPLOAD_BYTES + size_delta - 9)
+    resp = client.post("/api/classify", files={"file": ("agb.pdf", data)})
+    assert resp.status_code == 422, resp.text
+    assert "konnte nicht gelesen werden" in resp.json()["detail"]
+
+
+def test_file_one_byte_over_the_upload_limit_is_rejected(client: TestClient):
+    # Within the multipart overhead slack, so only the per-file check can stop it.
+    data = b"%PDF-1.4 " + b"0" * (analyse_mod.MAX_UPLOAD_BYTES + 1 - 9)
+    resp = client.post("/api/classify", files={"file": ("agb.pdf", data)})
+    assert resp.status_code == 413
+    assert "größer als" in resp.json()["detail"]
+
+
 def test_oversized_upload_is_cut_off_while_streaming(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ):
-    # Small limit: the Content-Length pre-check (limit + 64 KB slack) lets it through, so
-    # only the streaming check can stop it.
+    # Small limits, and a body without Content-Length (chunked generator): only the
+    # streaming check can stop it, before the file is parsed.
     monkeypatch.setattr(server, "MAX_UPLOAD_BYTES", 1000)
-    resp = client.post("/api/classify", files={"file": ("agb.txt", b"a" * 5000)})
+    monkeypatch.setattr(server, "MULTIPART_OVERHEAD_BYTES", 500)
+    read = []
+    monkeypatch.setattr(server.UploadFile, "read", lambda self, *a: read.append(1))
+    boundary = "zzBOUNDARYzz"
+
+    def body():
+        yield (
+            f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="file"; filename="agb.txt"\r\n\r\n'
+        ).encode()
+        for _ in range(50):
+            yield b"a" * 100
+        yield f"\r\n--{boundary}--\r\n".encode()
+
+    resp = client.post(
+        "/api/classify",
+        content=body(),
+        headers={"content-type": f"multipart/form-data; boundary={boundary}"},
+    )
     assert resp.status_code == 413
+    assert read == []  # cut off while streaming, not by the per-file check
 
 
 def test_text_over_the_limit_after_extraction_is_rejected(client: TestClient):
