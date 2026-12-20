@@ -24,6 +24,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import time
 from collections import deque
 from pathlib import Path
@@ -127,16 +128,39 @@ def spec_fingerprint(model: str = MODEL) -> str:
     return hashlib.sha1(blob.encode("utf-8")).hexdigest()[:10]
 
 
+def _env_value(line: str, env_var: str) -> str | None:
+    """Value of ``env_var`` in one ``.env`` line, or None.
+
+    Handles the usual shapes: ``NAME=value``, ``export NAME=value``, quoted values, comment
+    lines and trailing ``# comments`` after unquoted values (a ``#`` inside quotes is kept).
+    """
+    line = line.strip()
+    if not line or line.startswith("#"):
+        return None
+    if line.startswith("export "):
+        line = line[len("export "):].lstrip()
+    name, sep, value = line.partition("=")
+    if not sep or name.strip() != env_var:
+        return None
+    value = value.strip()
+    if value[:1] in ('"', "'"):
+        end = value.find(value[0], 1)
+        value = value[1:end] if end > 0 else value[1:]
+    else:
+        value = value.split(" #", 1)[0].strip()
+    return value or None
+
+
 def load_api_key(env_var: str = "GEMINI_API_KEY") -> str:
     """API key from the environment or the gitignored ``.env`` at the repo root. Never logged."""
     if os.environ.get(env_var):
         return os.environ[env_var]
     env_file = REPO_ROOT / ".env"
     if env_file.exists():
-        for line in env_file.read_text(encoding="utf-8").splitlines():
-            name, _, value = line.partition("=")
-            if name.strip() == env_var and value.strip():
-                return value.strip().strip('"').strip("'")
+        for line in env_file.read_text(encoding="utf-8-sig").splitlines():
+            value = _env_value(line, env_var)
+            if value:
+                return value
     raise RuntimeError(f"{env_var} not set (environment or .env at the repo root)")
 
 
@@ -166,7 +190,8 @@ class TokenPacer:
         self.overhead = 1000  # tokens per request without the clause; corrected after each answer
 
     def estimate(self, text: str) -> int:
-        # ~3 characters per token for German legal text (rough, only used for pacing).
+        """Expected input tokens of one request: fixed overhead plus ~3 characters per token
+        of German legal text (rough, only used for pacing)."""
         return self.overhead + len(text) // 3
 
     def wait(self, text: str) -> float:
@@ -184,12 +209,28 @@ class TokenPacer:
             waited += pause
 
     def record(self, text: str, tokens: int) -> None:
+        """Count a finished request in the window and update the overhead estimate."""
         self.events.append((self.clock(), tokens))
+        # A failed request reports 0 tokens; learning from it would drag the overhead towards 0
+        # and make the pacer overshoot the limit on the next requests.
+        if tokens <= 0:
+            return
         # Smooth the overhead estimate; clause length varies, the options part does not.
         self.overhead = int(0.8 * self.overhead + 0.2 * max(tokens - len(text) // 3, 0))
 
 
+# Statuses worth retrying: timeout, rate limit, transient server errors. Any other status
+# (404 unknown model, 422, 501, ...) would fail the same way for every clause, so it stops the run.
+RETRY_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
+# Network errors carry no status. Matched by class name so the check works for httpx and
+# httpx2 (the SDK uses either) without importing them.
+_NETWORK_ERRORS = {"TransportError", "NetworkError", "TimeoutException", "ConnectError", "ReadTimeout",
+                   "ConnectTimeout", "RemoteProtocolError"}
+MAX_RETRY_AFTER = 120.0  # never sleep longer than this on a server hint
+
+
 def _status(exc: Exception) -> int | None:
+    """HTTP status of an SDK exception (``code`` on google-genai errors), None if it has none."""
     code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
     try:
         return int(code)
@@ -197,27 +238,77 @@ def _status(exc: Exception) -> int | None:
         return None
 
 
-def judge_one(client, text: str, model: str = MODEL, retries: int = 6) -> dict:
+def _is_network_error(exc: Exception) -> bool:
+    """True for connection/timeout errors without an HTTP status (safe to retry)."""
+    if isinstance(exc, (ConnectionError, TimeoutError)):
+        return True
+    return any(cls.__name__ in _NETWORK_ERRORS for cls in type(exc).__mro__)
+
+
+def _retry_after(exc: Exception) -> float | None:
+    """Seconds the server asks us to wait: the Retry-After header, or Google's RetryInfo
+    ``retryDelay`` ("17s") in the error details. None when there is no hint."""
+    headers = getattr(getattr(exc, "response", None), "headers", None) or {}
+    try:
+        value = headers.get("retry-after") or headers.get("Retry-After")
+    except AttributeError:
+        value = None
+    if value is not None:
+        try:
+            return min(max(float(value), 0.0), MAX_RETRY_AFTER)
+        except (TypeError, ValueError):
+            pass  # an HTTP date: rare, fall back to the details or our own backoff
+    match = re.search(r'"?retryDelay"?\s*:\s*"?(\d+(?:\.\d+)?)s', json.dumps(getattr(exc, "details", None), default=str))
+    return min(float(match.group(1)), MAX_RETRY_AFTER) if match else None
+
+
+def check_answer(choice, probabilities) -> str | None:
+    """Why an answer cannot be used, or None if it is fine.
+
+    The API should return exactly our options; anything else (a renamed or missing option,
+    a choice outside the options) would silently turn into wrong ``p_`` columns.
+    """
+    expected = set(criteria())
+    if not isinstance(probabilities, dict):
+        return "probabilities missing"
+    got = set(probabilities)
+    if got != expected:
+        missing, extra = sorted(expected - got), sorted(got - expected)
+        return f"unexpected options: missing {missing[:3]}, extra {extra[:3]}"
+    if choice not in expected:
+        return f"choice {choice!r} is not an option"
+    return None
+
+
+def judge_one(client, text: str, model: str = MODEL, retries: int = 6, sleep=time.sleep) -> dict:
     """Ask the judge about one clause. Returns probabilities, choice, tokens, or an error.
 
-    Retries rate-limit (429), server (5xx) and network errors with exponential backoff. A 400
-    (validation or safety block) is not retried: it is returned as ``error`` so one bad clause does
-    not stop the run. 401/403 (bad key, no access) are raised: every later request would fail too.
+    - 408, 429, 5xx (except 501) and network errors: retried with exponential backoff, or
+      after the server's Retry-After hint; returned as ``error`` once the retries are used up.
+    - 400 (validation or safety block): not retried, returned as ``error``, so one bad clause
+      does not stop the run. An answer with unexpected options is also returned as ``error``.
+    - Anything else (401/403 bad key, 404 unknown model, other statuses, programming errors):
+      raised. Every later request would fail the same way.
+    ``sleep`` is injectable so tests do not wait.
     """
     for attempt in range(retries + 1):
         try:
             res = client.decisions.create(model=model, input=text, questions=question_spec())
         except Exception as exc:  # the SDK raises several error classes; sort them by status
             status = _status(exc)
-            if status in (401, 403):
-                raise
             if status == 400:
                 return {"error": f"400: {getattr(exc, 'message', exc)}"[:300], "tokens": 0}
+            if status not in RETRY_STATUSES and not (status is None and _is_network_error(exc)):
+                raise
             if attempt == retries:
-                return {"error": f"{status}: {exc}"[:300], "tokens": 0}
-            pause = min(2**attempt * 2, 60)
-            log.warning("judge request failed (%s), retry %d/%d in %ds", status or type(exc).__name__, attempt + 1, retries, pause)
-            time.sleep(pause)
+                return {"error": f"{status or type(exc).__name__}: {exc}"[:300], "tokens": 0}
+            hint = _retry_after(exc)
+            pause = hint if hint is not None else min(2**attempt * 2, 60)
+            log.warning(
+                "judge request failed (%s), retry %d/%d in %.0fs%s",
+                status or type(exc).__name__, attempt + 1, retries, pause, " (server hint)" if hint is not None else "",
+            )
+            sleep(pause)
             continue
         data = res.model_dump(exclude_none=True)
         answer = data.get("answers", {}).get(QUESTION)
@@ -225,6 +316,9 @@ def judge_one(client, text: str, model: str = MODEL, retries: int = 6) -> dict:
         if not answer or "probabilities" not in answer:
             feedback = data.get("prompt_feedback", {})
             return {"error": f"no answer: {feedback}"[:300], "tokens": tokens}
+        problem = check_answer(answer.get("choice"), answer["probabilities"])
+        if problem:
+            return {"error": f"bad answer: {problem}"[:300], "tokens": tokens}
         return {"choice": answer["choice"], "probabilities": answer["probabilities"], "tokens": tokens}
     raise AssertionError("unreachable")
 
@@ -251,7 +345,45 @@ def load_set(name: str, merged_csv: Path | None = None) -> pd.DataFrame:
 
 
 def result_columns() -> list[str]:
-    return ["id", "judge", "judge_conf"] + [f"p_{k}" for k in criteria()] + ["tokens", "error", "model", "spec"]
+    """Columns of a results CSV: id, top answer and its probability, one ``p_`` per option,
+    tokens used, error (empty when fine), model, question fingerprint, and a hash of the input."""
+    return (
+        ["id", "judge", "judge_conf"] + [f"p_{k}" for k in criteria()]
+        + ["tokens", "error", "model", "spec", "input_hash"]
+    )
+
+
+def input_hash(text: str) -> str:
+    """Short hash of the text the judge saw. A saved answer is reused only while the clause
+    text behind its id is unchanged (ids are stable, but a rebuilt dataset can change the text)."""
+    return "h" + hashlib.sha1(text.encode("utf-8")).hexdigest()[:12]  # "h": never parsed as a number
+
+
+def _read_results(path: Path) -> pd.DataFrame:
+    """Saved answers, or an empty frame if the file is missing or empty (a run stopped before
+    writing its header). Files from before ``input_hash`` existed load without that column."""
+    if not path.exists() or path.stat().st_size == 0:
+        return pd.DataFrame(columns=result_columns())
+    return pd.read_csv(path, dtype={"id": str, "input_hash": str})
+
+
+def _current(saved: pd.DataFrame, hashes: dict[str, str]) -> pd.Series:
+    """Which saved rows still match their clause text. Rows without a hash (written before the
+    column existed) count as current: we cannot tell, and dropping them would throw away paid
+    answers."""
+    if "input_hash" not in saved.columns:
+        return pd.Series(True, index=saved.index)
+    stored = saved["input_hash"]
+    expected = saved["id"].astype(str).map(hashes)
+    return stored.isna() | expected.isna() | (stored == expected)
+
+
+def _rewrite_atomic(frame: pd.DataFrame, path: Path) -> None:
+    """Replace ``path`` with ``frame`` without a moment where the file is half written:
+    write a temp file next to it, then swap it in (``os.replace`` is atomic on one volume)."""
+    tmp = path.with_name(path.name + ".tmp")
+    frame.to_csv(tmp, index=False)
+    os.replace(tmp, path)
 
 
 def results_path(out_dir: Path, name: str, model: str = MODEL) -> Path:
@@ -270,65 +402,94 @@ def judge_clauses(
     limit: int | None = None,
     retry_errors: bool = False,
     log_every: int = 50,
+    max_consecutive_errors: int = 5,
+    sleep=time.sleep,
 ) -> pd.DataFrame:
     """Judge every clause of ``frame`` (columns ``id``, ``input_text``), resuming from saved answers.
 
     Answers are appended to ``results_path(out_dir, name)`` one row at a time, so stopping the
-    run (or a crash) loses at most one request. ``limit`` judges at most that many new clauses
-    (a pilot). Default limits stay 10% under the free tier. Returns one row per judged clause of
-    ``frame``, in ``frame`` order: ``judge`` (top option), ``judge_conf`` (its probability) and
-    ``p_<option>`` for the 22 topics and ``other``. Clauses still missing are left out.
+    run (or a crash) loses at most one request. A saved answer is reused while its clause text is
+    unchanged (``input_hash``); answers saved before that column existed are always reused.
+    ``limit`` judges at most that many new clauses (a pilot). Default limits stay 10% under the
+    free tier. ``max_consecutive_errors`` failed clauses in a row stop the run with RuntimeError
+    (something is wrong for every request, e.g. the daily quota is used up); the answers so far
+    stay saved. ``retry_errors`` drops saved failed rows first so they are judged again.
+
+    Returns one row per judged clause of ``frame``, in ``frame`` order: ``judge`` (top option),
+    ``judge_conf`` (its probability), ``p_<option>`` for the 22 topics and ``other``, and
+    ``error`` (set on rows that failed). Clauses still missing are left out.
     """
     path = results_path(out_dir, name, model)
-    cols = result_columns()
-    done = pd.read_csv(path, dtype={"id": str}) if path.exists() else pd.DataFrame(columns=cols)
-    if retry_errors and len(done):
+    spec = spec_fingerprint(model)
+    ids = frame["id"].astype(str)
+    hashes = dict(zip(ids, frame["input_text"].map(input_hash)))
+    done = _read_results(path)
+    if retry_errors and len(done) and done["error"].notna().any():
+        log.info("dropping %d saved failed answers so they are judged again", int(done["error"].notna().sum()))
         done = done[done["error"].isna()]
-        done.to_csv(path, index=False)  # rewrite without the failed rows, they get judged again
-    seen = set(done["id"].astype(str))
-    missing = frame[~frame["id"].astype(str).isin(seen)]
+        _rewrite_atomic(done, path)
+    current = _current(done, hashes)
+    stale = set(done.loc[~current, "id"].astype(str))
+    if stale:
+        log.warning("%d saved answers are for a different clause text (dataset rebuilt?): judging them again", len(stale))
+    seen = set(done.loc[current, "id"].astype(str))
+    missing = frame[~ids.isin(seen)]
     todo = missing if limit is None else missing.head(limit)
     log.info(
         "judge %s: %d clauses, %d already judged, %d to do (model %s, spec %s, file %s)",
-        name, len(frame), len(frame) - len(missing), len(todo), model, spec_fingerprint(model), path.name,
+        name, len(frame), len(frame) - len(missing), len(todo), model, spec, path.name,
     )
     if len(todo) > FREE_TIER_RPD:
         log.warning("%d requests exceed the free tier's %d per day: the run will stop with 429s", len(todo), FREE_TIER_RPD)
 
     if len(todo):
         client = client or make_client()
-        pacer = TokenPacer(tpm, rpm)
+        pacer = TokenPacer(tpm, rpm, sleep=sleep)
         path.parent.mkdir(parents=True, exist_ok=True)
         new_file = not path.exists() or path.stat().st_size == 0
-        start, tokens_total, errors, waited = time.time(), 0, 0, 0.0
+        # Append with the header already in the file: an older file without ``input_hash`` keeps
+        # its columns (new rows then carry no hash) instead of getting misaligned rows.
+        fieldnames = result_columns() if new_file else list(pd.read_csv(path, nrows=0).columns)
+        if not new_file and "input_hash" not in fieldnames:
+            log.info("%s was written before input hashes existed: new rows are saved without one", path.name)
+        start, tokens_total, errors, in_a_row, waited = time.time(), 0, 0, 0, 0.0
         with path.open("a", newline="", encoding="utf-8") as fh:
-            writer = csv.DictWriter(fh, fieldnames=cols)
+            writer = csv.DictWriter(fh, fieldnames=fieldnames, extrasaction="ignore")
             if new_file:
                 writer.writeheader()
             for n, (clause_id, text) in enumerate(zip(todo["id"].astype(str), todo["input_text"]), start=1):
                 waited += pacer.wait(text)
-                out = judge_one(client, text, model)
+                out = judge_one(client, text, model, sleep=sleep)
                 pacer.record(text, out["tokens"])
                 tokens_total += out["tokens"]
-                row = {"id": clause_id, "tokens": out["tokens"], "model": model, "spec": spec_fingerprint(model)}
+                row = {"id": clause_id, "tokens": out["tokens"], "model": model, "spec": spec, "input_hash": hashes[clause_id]}
                 if "error" in out:
                     errors += 1
+                    in_a_row += 1
                     row["error"] = out["error"]
                     log.warning("clause %s: %s", clause_id, out["error"])
                 else:
+                    in_a_row = 0
                     probs = out["probabilities"]
                     row |= {"judge": out["choice"], "judge_conf": probs[out["choice"]]}
-                    row |= {f"p_{k}": probs.get(k, 0.0) for k in criteria()}
+                    row |= {f"p_{k}": probs[k] for k in criteria()}
                 writer.writerow(row)
                 fh.flush()
+                if in_a_row >= max_consecutive_errors:
+                    raise RuntimeError(
+                        f"{in_a_row} clauses in a row failed (last: {out['error'][:120]}); stopping. "
+                        f"{n - errors} answers of this run are saved in {path.name}; rerun with "
+                        "--retry-errors once the cause is fixed."
+                    )
                 if n % log_every == 0 or n == len(todo):
                     elapsed = time.time() - start
                     log.info(
-                        "  %d/%d judged (%.0f%%), %.0fs elapsed, ~%.0fs left, %d tokens (%.0f/clause), %d errors, %.0fs waited for the rate limit",
+                        "  %d/%d judged (%.0f%%), %.0fs elapsed, ~%.0fs left, %d tokens (%.0f/clause), %d errors, %.0fs waited for the rate limit so far",
                         n, len(todo), 100 * n / len(todo), elapsed, elapsed / n * (len(todo) - n),
                         tokens_total, tokens_total / n, errors, waited,
                     )
 
-    saved = pd.read_csv(path, dtype={"id": str}).drop_duplicates("id", keep="last")
+    saved = _read_results(path)
+    saved = saved[_current(saved, hashes)].drop_duplicates("id", keep="last")
     order = frame[["id"]].astype({"id": str})
     return order.merge(saved, on="id", how="inner")

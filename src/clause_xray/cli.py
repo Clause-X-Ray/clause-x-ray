@@ -152,12 +152,18 @@ def cmd_judge(args: argparse.Namespace) -> int:
     from clause_xray import judge
 
     out_dir = args.out or data.REPO_ROOT / "data" / "merged"
+    failed = 0
     for name in args.set:
         with step(f"judge {name}"):
-            judge.judge_clauses(
+            out = judge.judge_clauses(
                 judge.load_set(name), out_dir, name, limit=args.limit, retry_errors=args.retry_errors
             )
-    return 0
+        errors = int(out["error"].notna().sum()) if "error" in out else 0
+        if errors:
+            log.warning("judge %s: %d clauses have no answer (error saved); rerun with --retry-errors", name, errors)
+        failed += errors
+    # Non-zero exit when answers are missing, so scripts notice an incomplete run.
+    return 1 if failed else 0
 
 
 def cmd_collect_filter(args: argparse.Namespace) -> int:
