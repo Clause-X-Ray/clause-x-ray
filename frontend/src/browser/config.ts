@@ -6,12 +6,14 @@
 // mode from /api/health as before.
 //
 // The model is the int8 ONNX export of the fine-tuned gbert-base (clause-xray export-onnx),
-// published on the Hugging Face Hub. Its repo and revision are build settings too, so a
-// release can pin an exact Hub commit and a fork can point at its own copy.
+// published on the Hugging Face Hub with `clause-xray publish-onnx` to the same repo the
+// desktop release build uses (packaging/windows/model-source.json), in the export folder's
+// layout. Repo and revision are build settings too, so a release can pin an exact Hub
+// commit and a fork can point at its own copy.
 
 export const IS_BROWSER_BUILD = import.meta.env.VITE_CLAUSE_XRAY_DEPLOYMENT === "browser";
 
-export const MODEL_REPO: string = import.meta.env.VITE_CLAUSE_XRAY_MODEL_REPO || "clause-x-ray/gbert-base-agb";
+export const MODEL_REPO: string = import.meta.env.VITE_CLAUSE_XRAY_MODEL_REPO || "clause-x-ray/gbert-base-agb-onnx";
 // A branch name or, better for a release, a commit hash of the model repo: files under a
 // commit hash never change, so a cached model always matches the code that expects it.
 export const MODEL_REVISION: string = import.meta.env.VITE_CLAUSE_XRAY_MODEL_REVISION || "main";
@@ -25,9 +27,6 @@ export const HUB_HOST = "https://huggingface.co";
 export function modelFileUrl(name: string, repo = MODEL_REPO, revision = MODEL_REVISION): string {
   return `${HUB_HOST}/${repo}/resolve/${encodeURIComponent(revision)}/${name}`;
 }
-
-/** Page of the model repo, for the privacy text and the "So funktioniert es" page. */
-export const MODEL_PAGE_URL = `${HUB_HOST}/${MODEL_REPO}`;
 
 // Files written by `clause-xray export-onnx` (onnx_export.py) that the browser needs.
 // export.json is the manifest (sizes, SHA-256); it is stored last, so its presence in the

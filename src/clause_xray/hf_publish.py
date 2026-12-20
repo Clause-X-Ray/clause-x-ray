@@ -4,7 +4,14 @@ Where this fits: release step for the public web version (docs/deploy-hf-space.m
 step 5a). Two commands, both in cli.py:
 
     clause-xray publish-model [--upload]   model folder + model card -> model repo
+    clause-xray publish-onnx  [--upload]   int8 ONNX export + card -> ONNX model repo
     clause-xray deploy-space  [--upload]   this commit's app sources + Space card -> Space
+
+The ONNX repo serves two clients with the same files: the desktop release build
+(scripts/fetch_release_model.py, pinned in packaging/windows/model-source.json) and the
+browser version (frontend/src/browser, docs/deploy-vercel.md), which downloads the model into
+the visitor's browser after a click. Both read the export folder's layout as is, at the repo
+root: model.int8.onnx, config.json, tokenizer.json, tokenizer_config.json, export.json.
 
 Both stage everything into a folder first and only upload with ``--upload``. Without it they
 are a dry run: the staged folder can be inspected, nothing leaves the computer. In CI the
@@ -29,6 +36,10 @@ from clause_xray.data import REPO_ROOT
 log = logging.getLogger(__name__)
 
 MODEL_REPO = "clause-x-ray/gbert-base-agb"
+ONNX_REPO = "clause-x-ray/gbert-base-agb-onnx"
+# From an `export-onnx` folder: what the desktop app and the browser load. The fp32 export
+# (a check of the export itself, four times larger) stays local.
+ONNX_FILES = ("model.int8.onnx", "config.json", "tokenizer.json", "tokenizer_config.json", "export.json")
 SPACE_REPO = "clause-x-ray/clause-x-ray"
 # The files the app's classifier loads; nothing else from the training folder is uploaded
 # (no optimizer state, checkpoints or training logs).
@@ -91,6 +102,77 @@ This is not legal advice. The model makes mistakes; check the clauses yourself.
 """
 
 
+ONNX_MODEL_CARD = """\
+---
+license: cc-by-sa-4.0
+language:
+- de
+library_name: onnx
+pipeline_tag: text-classification
+base_model: clause-x-ray/gbert-base-agb
+tags:
+- legal
+- german
+- terms-and-conditions
+- agb
+- onnx
+---
+
+# Clause X-ray topic classifier (gbert-base, ONNX int8)
+
+The [Clause X-ray topic classifier](https://huggingface.co/clause-x-ray/gbert-base-agb)
+exported to ONNX (opset 17) and quantized to int8 (dynamic quantization of the weights).
+It is the model the Clause X-ray desktop app ships and the browser version downloads; both
+run it with onnxruntime. `export.json` lists the size and SHA-256 of every file, and the
+versions used for the export.
+
+Input: `input_ids`, `attention_mask`, `token_type_ids` (int64, batch x sequence, up to 512
+tokens, tokenized with `tokenizer.json`). Output: `logits` over the 22 topics in `id2label`
+of `config.json`.
+
+Training data, licence (CC-BY-SA 4.0, as AGB-DE) and scores: see the
+[original model](https://huggingface.co/clause-x-ray/gbert-base-agb). The int8 model can
+differ from it on a few clauses.
+
+This is not legal advice. The model makes mistakes; check the clauses yourself.
+"""
+
+
+def stage_onnx(onnx_dir: Path, out_dir: Path) -> Path:
+    """Copy the ONNX files the apps load and write the ONNX model card into ``out_dir``.
+
+    Every file is checked against ``export.json`` (size and SHA-256) before anything is
+    staged: the browser checks the same hashes after its download, so a file changed after
+    the export would make every visitor's download fail. Raises ``FileNotFoundError`` for
+    missing files and ``ValueError`` for a mismatch, naming the files.
+    """
+    import json
+
+    from clause_xray.onnx_export import sha256
+
+    missing = [f for f in ONNX_FILES if not (onnx_dir / f).is_file()]
+    if missing:
+        raise FileNotFoundError(f"{onnx_dir} is missing: {', '.join(missing)} (run clause-xray export-onnx)")
+    manifest = json.loads((onnx_dir / "export.json").read_text(encoding="utf-8"))["files"]
+    bad = [
+        f for f in ONNX_FILES
+        if f != "export.json"
+        and (f not in manifest
+             or manifest[f]["bytes"] != (onnx_dir / f).stat().st_size
+             or manifest[f]["sha256"] != sha256(onnx_dir / f))
+    ]
+    if bad:
+        raise ValueError(f"{onnx_dir}: {', '.join(bad)} do not match export.json; export again")
+    _fresh_dir(out_dir)
+    for name in ONNX_FILES:
+        shutil.copy2(onnx_dir / name, out_dir / name)
+    (out_dir / "README.md").write_text(ONNX_MODEL_CARD, encoding="utf-8")
+    size = sum((out_dir / f).stat().st_size for f in ONNX_FILES) / 1e6
+    log.info("Staged ONNX model from %s in %s (%d files, %.1f MB, + model card)", onnx_dir, out_dir,
+             len(ONNX_FILES), size)
+    return out_dir
+
+
 def stage_model(model_dir: Path, out_dir: Path) -> Path:
     """Copy the model files and write the model card into a fresh ``out_dir``.
 
@@ -139,7 +221,11 @@ def commit_id(ref: str = "HEAD", repo_root: Path = REPO_ROOT) -> str:
 
 
 def upload_model(staged: Path, repo_id: str = MODEL_REPO, api=None) -> str:
-    """Create the model repo if needed and upload ``staged``; returns the commit URL."""
+    """Create the model repo if needed and upload ``staged``; returns the commit URL.
+
+    Also used for the ONNX repo (``publish-onnx``): the commit hash in the URL is the
+    revision to pin in packaging/windows/model-source.json and VITE_CLAUSE_XRAY_MODEL_REVISION.
+    """
     api = api or _api()
     api.create_repo(repo_id, repo_type="model", exist_ok=True)
     info = api.upload_folder(repo_id=repo_id, repo_type="model", folder_path=str(staged),

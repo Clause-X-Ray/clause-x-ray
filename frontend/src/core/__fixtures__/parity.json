@@ -2307,6 +2307,8 @@ null,
 null,
 null,
 null,
+null,
+null,
 "Wir liefern Smart Home Kits, Gaming Headsets und Wireless Chargers.",
 null,
 null,
@@ -2327,6 +2329,8 @@ null,
 null,
 "Shop GmbH - AGB - Seite",
 "von 3",
+null,
+null,
 null,
 null,
 null,
@@ -3198,6 +3202,10 @@ null,
 null,
 null,
 "3. Zahlung",
+null,
+null,
+null,
+null,
 null,
 null,
 null,
@@ -4258,6 +4266,10 @@ false,
 false,
 false,
 false,
+false,
+false,
+false,
+false,
 false
 ],
 "is_probably_german": [
@@ -4586,6 +4598,10 @@ true,
 true,
 false,
 false,
+true,
+true,
+true,
+true,
 true,
 true,
 true,
@@ -6462,6 +6478,14 @@ true
 0.0
 ],
 [
+0.0,
+0.0
+],
+[
+0.0,
+0.0
+],
+[
 0.6666666666666666,
 0.0
 ],
@@ -6576,6 +6600,14 @@ true
 [
 0.0,
 0.25
+],
+[
+0.0,
+0.0
+],
+[
+0.0,
+0.0
 ],
 [
 0.0,
@@ -7692,6 +7724,8 @@ true
 "cannot handle",
 "content-security-policy",
 "http",
+"frame-ancestors 'none'",
+"frame-ancestors 'self' https://huggingface.co;",
 "<!doctype html><title>Clause X-ray</title>",
 "Clause X-ray",
 "termination",
@@ -7745,6 +7779,8 @@ true
 "no-referrer",
 "status",
 "loaded",
+"connect-src 'self'",
+"script-src 'self'",
 "language_warning",
 "deployment",
 "scope_warning",
@@ -8326,6 +8362,10 @@ null,
 null,
 null,
 null,
+null,
+null,
+null,
+"frame-ancestors 'self' [URL];",
 null,
 null,
 null,
@@ -10207,6 +10247,18 @@ false,
 [],
 [
 {
+"text": "frame-ancestors 'none'",
+"title": ""
+}
+],
+[
+{
+"text": "frame-ancestors 'self' https://huggingface.co;",
+"title": ""
+}
+],
+[
+{
 "text": "<!doctype html><title>Clause X-ray</title>",
 "title": ""
 }
@@ -10309,6 +10361,8 @@ false,
 "title": ""
 }
 ],
+[],
+[],
 [],
 [],
 [],
@@ -11137,6 +11191,8 @@ false,
 "cannot handle",
 "content-security-policy",
 "http",
+"frame-ancestors 'none'",
+"frame-ancestors 'self' https://huggingface.co;",
 "<!doctype html><title>Clause X-ray</title>",
 "Clause X-ray",
 "termination",
@@ -11190,6 +11246,8 @@ false,
 "no-referrer",
 "status",
 "loaded",
+"connect-src 'self'",
+"script-src 'self'",
 "language_warning",
 "deployment",
 "scope_warning",

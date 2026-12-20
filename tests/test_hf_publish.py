@@ -128,3 +128,44 @@ def test_cli_without_upload_is_a_dry_run(tmp_path: Path, monkeypatch: pytest.Mon
         (model / name).write_text(name)
     assert cli.main(["--no-log-file", "publish-model", "--model-dir", str(model),
                      "--out", str(tmp_path / "m")]) == 0
+
+
+def _onnx_export(folder: Path) -> Path:
+    """A fake export-onnx folder: the files plus an export.json with their real hashes."""
+    import json
+
+    from clause_xray.onnx_export import sha256
+
+    folder.mkdir()
+    for name in hf_publish.ONNX_FILES:
+        if name != "export.json":
+            (folder / name).write_text(f"content of {name}")
+    (folder / "model.fp32.onnx").write_text("four times larger, stays local")
+    files = {p.name: {"bytes": p.stat().st_size, "sha256": sha256(p)} for p in folder.iterdir()}
+    (folder / "export.json").write_text(json.dumps({"files": files}))
+    return folder
+
+
+def test_stage_onnx_copies_the_int8_files_and_writes_the_card(tmp_path: Path):
+    out = hf_publish.stage_onnx(_onnx_export(tmp_path / "onnx"), tmp_path / "out")
+    assert sorted(p.name for p in out.iterdir()) == sorted([*hf_publish.ONNX_FILES, "README.md"])
+    card = (out / "README.md").read_text(encoding="utf-8")
+    assert "license: cc-by-sa-4.0" in card and "library_name: onnx" in card
+
+
+def test_stage_onnx_refuses_files_that_do_not_match_export_json(tmp_path: Path):
+    onnx = _onnx_export(tmp_path / "onnx")
+    (onnx / "tokenizer.json").write_text("changed after the export")
+    with pytest.raises(ValueError, match="tokenizer.json"):
+        hf_publish.stage_onnx(onnx, tmp_path / "out")
+    assert not (tmp_path / "out").exists()
+
+
+def test_publish_onnx_without_upload_is_a_dry_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(hf_publish, "upload_model", lambda *a, **kw: pytest.fail("dry run must not upload"))
+    onnx = _onnx_export(tmp_path / "onnx")
+    out = tmp_path / "staged"
+    assert cli.main(["--no-log-file", "publish-onnx", "--onnx-dir", str(onnx), "--out", str(out)]) == 0
+    assert (out / "model.int8.onnx").is_file() and not (out / "model.fp32.onnx").exists()
+    assert cli.main(["--no-log-file", "publish-onnx", "--onnx-dir", str(tmp_path / "none"),
+                     "--out", str(out)]) == 1
