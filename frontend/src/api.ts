@@ -45,6 +45,9 @@ export interface ClassifyResult {
   // German message when the text is probably not German (the model only knows German AGB);
   // null otherwise. The result is still complete: the warning is shown above it.
   language_warning: string | null;
+  // Set when many clauses are unsure (share 0-1): the document probably is not AGB of an
+  // online shop selling goods (analyse.scope_warning). null otherwise.
+  scope_warning: { unsure_share: number } | null;
 }
 
 export interface Health {

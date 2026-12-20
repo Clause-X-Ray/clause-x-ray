@@ -88,6 +88,33 @@ export function ResultView({ result, deployment, onNew }: Props) {
         Ergebnis: {clauseCount(total)} durchleuchtet
       </h1>
 
+      {/* What the result is: the model knows AGB of online shops selling goods. Always shown,
+          at the top (also in a screenshot of the result). When the document does not look
+          like such AGB (many unsure clauses, analyse.scope_warning), a warning takes its
+          place; it states the scope too. Not on top of the language warning. */}
+      {result.scope_warning ? (
+        <div className="cx-notice" data-tone="warning" role="status">
+          <InfoIcon />
+          <p>
+            Dieses Dokument sieht nicht wie typische AGB eines Online-Shops aus: Bei{" "}
+            <span className="cx-mono">{Math.round(result.scope_warning.unsure_share * 100)} %</span> der
+            Klauseln ist das Modell unsicher. Das Modell kennt bisher nur AGB von Online-Shops,
+            die Waren verkaufen; bei Abos, Dienstleistungen oder anderen Verträgen sind die
+            Themen weniger zuverlässig.
+          </p>
+        </div>
+      ) : (
+        !result.language_warning && (
+          <p className="cx-notice cx-notice-compact">
+            <InfoIcon size={14} />
+            <span>
+              Ausgewertet als AGB eines Online-Shops (Waren). Bei anderen Dokumenten sind die
+              Ergebnisse weniger zuverlässig.
+            </span>
+          </p>
+        )
+      )}
+
       {result.language_warning && (
         <div className="cx-notice" data-tone="warning" role="status">
           <InfoIcon />

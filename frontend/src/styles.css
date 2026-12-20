@@ -354,6 +354,42 @@ html {
 .cx-dropzone[data-reject] {
   border-color: var(--cx-error);
 }
+/* Hosted version before consent: visibly off. */
+.cx-dropzone[data-disabled] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.cx-dropzone[data-disabled]:hover {
+  background: var(--cx-surface-low);
+}
+
+/* ---- Consent dialog (hosted version, ConsentDialog.tsx) ----------------------------- */
+
+.cx-dialog {
+  background: var(--cx-surface-lowest);
+  border: 1px solid var(--cx-outline-variant);
+  border-radius: 4px;
+  color: var(--cx-on-surface);
+}
+.cx-dialog-header {
+  background: var(--cx-surface-lowest);
+}
+.cx-dialog-title {
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+}
+.cx-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 15px;
+  line-height: 24px;
+  outline: none;
+}
+.cx-dialog-body p {
+  margin: 0;
+}
 .cx-dropzone-icon {
   color: var(--cx-primary);
 }
@@ -383,6 +419,15 @@ html {
 }
 .cx-result > .cx-notice {
   grid-column: 1 / -1;
+}
+/* One calm line (the scope of the result), not a message that wants attention. */
+.cx-notice-compact {
+  margin: 0;
+  padding: 8px 16px;
+  align-items: center;
+}
+.cx-notice-compact svg {
+  margin-top: 0;
 }
 @media (min-width: 62em) {
   .cx-result {

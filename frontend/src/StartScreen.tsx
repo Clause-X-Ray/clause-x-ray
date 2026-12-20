@@ -22,6 +22,9 @@ interface Props {
   serverDown: boolean;
   deployment: Deployment;
   onDownload: () => void;
+  // Hosted version without consent yet: upload and paste stay off (ConsentDialog).
+  locked: boolean;
+  onShowConsent: () => void;
 }
 
 export function StartScreen({
@@ -32,6 +35,8 @@ export function StartScreen({
   serverDown,
   deployment,
   onDownload,
+  locked,
+  onShowConsent,
 }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -104,6 +109,22 @@ export function StartScreen({
           </div>
         )}
 
+        {locked && (
+          <div className="cx-notice" role="status">
+            <InfoIcon />
+            <div>
+              <p>
+                Bitte stimmen Sie zuerst den Hinweisen zur Web-Version zu: Das Dokument wird an
+                einen Server gesendet. Erst danach können Sie eine Datei hochladen oder Text
+                einfügen.
+              </p>
+              <button type="button" className="cx-link" onClick={onShowConsent}>
+                Hinweise anzeigen
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Errors above both inputs, next to the drop zone: a rejected file is reported
             where it was dropped, not below the text field and possibly out of view. */}
         {error && (
@@ -124,6 +145,7 @@ export function StartScreen({
           maxSize={maxBytes}
           multiple={false}
           loading={busy}
+          disabled={locked}
           aria-label="AGB-Datei auswählen (.txt oder .pdf)"
         >
           <Stack align="center" gap={8} py={32} px="md" style={{ pointerEvents: "none", textAlign: "center" }}>
@@ -154,11 +176,11 @@ export function StartScreen({
           maxRows={16}
           value={text}
           onChange={(e) => setText(e.currentTarget.value)}
-          disabled={busy}
+          disabled={busy || locked}
         />
 
         <Stack gap="md" align="flex-start">
-          <Button onClick={() => run(() => classifyText(text))} disabled={!text.trim()} loading={busy}>
+          <Button onClick={() => run(() => classifyText(text))} disabled={locked || !text.trim()} loading={busy}>
             AGB durchleuchten
           </Button>
           <p className="cx-note">

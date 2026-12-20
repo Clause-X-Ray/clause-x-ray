@@ -2,12 +2,20 @@
 // which the backend reports in /api/health as "deployment" (server.py, CLAUSE_XRAY_DEPLOYMENT):
 // - "local": the app runs on the user's own computer (Docker, `clause-xray serve`, later the
 //   desktop app). The document never leaves that computer.
-// - "hosted": a public web version (docs/app-plan.md step 5a). The document IS sent to that
-//   server, so this text must not say "stays on this computer" or "never uploaded".
+// - "hosted": a public web version (docs/app-plan.md step 5a), a Hugging Face Space. The
+//   document IS sent to that server, so this text must not say "stays on this computer" or
+//   "never uploaded". Nor may it promise what the app does not control: transport encryption
+//   is up to the host, and Hugging Face runs the server, so it is a third party that handles
+//   the request. The consent dialog (ConsentDialog.tsx) says the same, with the links below.
 // - unknown (health call failed, older backend, new mode): no promise at all, a neutral line.
 // Step 5b (model in the browser) will add a third mode here; nothing else needs to change.
 
 export type Deployment = "local" | "hosted" | "unknown";
+
+// The host of the hosted version and its terms; the consent dialog links both.
+export const HOST_NAME = "Hugging Face";
+export const HOST_TERMS_URL = "https://huggingface.co/terms-of-service";
+export const HOST_PRIVACY_URL = "https://huggingface.co/privacy";
 
 export function deploymentOf(value: string | undefined | null): Deployment {
   return value === "local" || value === "hosted" ? value : "unknown";
@@ -32,10 +40,17 @@ export function PrivacyText({ deployment, onDownload }: Props) {
   if (deployment === "hosted") {
     return (
       <>
-        Das Dokument wird verschlüsselt an den Server dieser Web-Version übertragen und dort
-        von unserem eigenen Modell verarbeitet. Es wird nicht gespeichert, nicht protokolliert
-        und nicht an Dritte weitergegeben. Für Dokumente, die Ihren Computer nicht verlassen
-        dürfen, nutzen Sie die{" "}
+        Diese Web-Version läuft bei {HOST_NAME}: Das Dokument wird an einen Server von{" "}
+        {HOST_NAME} gesendet und dort von unserem Modell verarbeitet. Die App speichert es
+        nicht und schreibt keinen Dokumenttext ins Protokoll; für den Server gelten die{" "}
+        <a className="cx-link-inline" href={HOST_TERMS_URL} target="_blank" rel="noopener noreferrer">
+          Nutzungsbedingungen
+        </a>{" "}
+        und die{" "}
+        <a className="cx-link-inline" href={HOST_PRIVACY_URL} target="_blank" rel="noopener noreferrer">
+          Datenschutzerklärung
+        </a>{" "}
+        von {HOST_NAME}. Für Dokumente, die Ihren Computer nicht verlassen dürfen,{" "}
         <a
           className="cx-link-inline"
           href="#download"
@@ -44,7 +59,7 @@ export function PrivacyText({ deployment, onDownload }: Props) {
             onDownload();
           }}
         >
-          App für Ihren Computer
+          führen Sie die App lokal aus
         </a>
         .
       </>
@@ -56,7 +71,7 @@ export function PrivacyText({ deployment, onDownload }: Props) {
 /** Short form for the status line of the result ("lokal verarbeitet"), or null. */
 export function processedWhere(deployment: Deployment): string | null {
   if (deployment === "local") return "lokal verarbeitet";
-  if (deployment === "hosted") return "auf dem Server verarbeitet";
+  if (deployment === "hosted") return `auf einem Server von ${HOST_NAME} verarbeitet`;
   return null;
 }
 

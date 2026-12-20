@@ -5,6 +5,7 @@ import { Title } from "@mantine/core";
 
 import { GitHubStarLink } from "./ExternalLinks";
 import { BackIcon } from "./icons";
+import { LOCAL_RUN_URL } from "./links";
 import { PrivacyText, type Deployment } from "./privacy";
 
 const BUILDS = [
@@ -27,7 +28,7 @@ export function DownloadPage({ onBack, deployment }: Props) {
         </Title>
         <p className="cx-lead">
           Die Desktop-App für Windows und Linux wird vollständig offline laufen, mit dem Modell
-          an Bord, ohne Browser und ohne Server. Sie ist noch in Arbeit.
+          an Bord, ohne Browser und ohne Server. Sie kommt in einer späteren Version.
         </p>
       </div>
 
@@ -43,6 +44,21 @@ export function DownloadPage({ onBack, deployment }: Props) {
             <span className="cx-status-chip">Noch nicht verfügbar</span>
           </div>
         ))}
+      </section>
+
+      <section>
+        <Title order={2} size="h3">
+          Heute schon lokal ausführen
+        </Title>
+        <p className="cx-note">
+          Für technisch Erfahrene: Mit Docker oder Python läuft Clause X-ray schon jetzt auf
+          Ihrem eigenen Computer, das Dokument verlässt ihn dann nicht. Die Anleitung steht auf
+          GitHub.
+        </p>
+        <a className="cx-link" href={LOCAL_RUN_URL} target="_blank" rel="noopener noreferrer" style={{ marginTop: 8 }}>
+          Anleitung auf GitHub
+          <span className="cx-sr-only"> (öffnet in neuem Tab)</span>
+        </a>
       </section>
 
       <div>

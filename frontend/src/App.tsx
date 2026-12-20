@@ -9,6 +9,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { fetchHealth, type ClassifyResult, type Health } from "./api";
 import { BackgroundGrid } from "./BackgroundGrid";
+import { ConsentDialog } from "./ConsentDialog";
+import { hasStoredConsent, storeConsent } from "./consent";
 import { DownloadPage } from "./DownloadPage";
 import { ContributeLink, GitHubStarLink } from "./ExternalLinks";
 import { HowItWorksPage } from "./HowItWorksPage";
@@ -70,6 +72,16 @@ export function App() {
   const [health, setHealth] = useState<Health | null>(null);
   const [healthFailed, setHealthFailed] = useState(false);
   const deployment = deploymentOf(health?.deployment);
+  // Hosted web version only: the user must agree to the host's terms before a document is
+  // sent (ConsentDialog). Local mode never asks. The dialog opens by itself on the start
+  // screen; closed without agreeing, the start screen offers to open it again.
+  const [consented, setConsented] = useState(hasStoredConsent);
+  const [consentOpen, setConsentOpen] = useState(true);
+  const consentNeeded = deployment === "hosted" && !consented;
+  const agree = () => {
+    storeConsent();
+    setConsented(true);
+  };
 
   useEffect(() => {
     fetchHealth()
@@ -194,9 +206,21 @@ export function App() {
             serverDown={healthFailed}
             deployment={deployment}
             onDownload={() => open("download")}
+            locked={consentNeeded}
+            onShowConsent={() => setConsentOpen(true)}
           />
         )}
       </main>
+
+      <ConsentDialog
+        opened={consentNeeded && consentOpen && page === "app" && !result}
+        onAgree={agree}
+        onClose={() => setConsentOpen(false)}
+        onDownload={() => {
+          setConsentOpen(false);
+          open("download");
+        }}
+      />
 
       {/* Sticky, one slim line. On phones only version and disclaimer stay; the other links
           are on the "So funktioniert es" page (section "Mehr"). */}
