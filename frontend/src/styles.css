@@ -1,30 +1,762 @@
-/* The few styles Mantine props do not cover. No effects: no shadows, gradients or glow. */
+/* Layout and the parts Mantine props do not cover, following the Stitch design system.
+   Colours are the --cx-* tokens from theme.ts (light and dark set there). Flat on purpose:
+   1px hairline borders and tonal surface steps, no shadows, gradients, glow or blur.
+   Motion: 100ms ease-out for state changes only. */
 
-/* Clause text keeps the line breaks of list items inside a paragraph. */
-.clause-text {
-  white-space: pre-line;
+/* ---- Base ---------------------------------------------------------------------------- */
+
+body {
+  background: var(--cx-surface);
+  color: var(--cx-on-surface);
 }
 
-/* The clause text is clickable to show details (the Details button is the accessible way);
-   the cursor says so, nothing else changes. */
-.clause {
-  scroll-margin-top: 80px; /* below the fixed header when jumped to */
+/* Measurement labels only (clause numbers, percentages, counts, timings, version). */
+.cx-mono {
+  font-family: var(--mantine-font-family-monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0.2px;
 }
-.clause .clause-text {
+
+.cx-muted {
+  color: var(--cx-on-surface-variant);
+}
+
+/* Visible focus for every custom control, in the primary colour. */
+.cx-focus:focus-visible,
+.cx-link:focus-visible,
+.cx-filter:focus-visible,
+.cx-details-toggle:focus-visible,
+.cx-mark:focus-visible {
+  outline: 2px solid var(--cx-primary);
+  outline-offset: 2px;
+}
+
+/* Text-style buttons and links ("Zur ersten Klausel", "Zurück zur Startseite"). */
+.cx-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--cx-primary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  letter-spacing: 0.3px;
+  text-decoration: none;
   cursor: pointer;
+  border-radius: 2px;
+}
+.cx-link:hover {
+  text-decoration: underline;
+}
+/* Inline link inside running text: same size as the text, underlined. */
+.cx-link-inline {
+  color: var(--cx-primary);
+  text-decoration: underline;
+  border-radius: 2px;
+}
+.cx-link-inline:focus-visible {
+  outline: 2px solid var(--cx-primary);
+  outline-offset: 2px;
 }
 
-/* The clause jumped to or opened gets a plain left rule in the primary color. */
-.clause[data-selected="true"] {
-  border-left: 3px solid var(--mantine-primary-color-filled);
+/* Secondary link-button (header "App herunterladen", GitHub). Same look as Mantine's
+   default Button, for <a> elements. */
+.cx-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border: 1px solid var(--cx-outline-variant);
+  border-radius: 4px;
+  background: var(--cx-surface-lowest);
+  color: var(--cx-on-surface);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  letter-spacing: 0.3px;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 100ms ease-out;
+}
+.cx-button:hover {
+  background: var(--cx-surface-low);
+}
+.cx-button:focus-visible {
+  outline: 2px solid var(--cx-primary);
+  outline-offset: 2px;
 }
 
-/* The overview stays in view while the document scrolls (wide screens only). */
+/* Hidden visually, read by screen readers. */
+.cx-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---- Page frame: header, main, footer ------------------------------------------------ */
+
+.cx-page {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.cx-header,
+.cx-footer {
+  background: var(--cx-surface-lowest);
+}
+.cx-header {
+  border-bottom: 1px solid var(--cx-outline-variant);
+}
+.cx-footer {
+  border-top: 1px solid var(--cx-outline-variant);
+  margin-top: 48px;
+}
+.cx-bar {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 12px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+}
+.cx-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--cx-on-surface);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+  cursor: pointer;
+  border-radius: 2px;
+}
+.cx-brand:focus-visible {
+  outline: 2px solid var(--cx-primary);
+  outline-offset: 2px;
+}
+.cx-version {
+  padding: 2px 4px;
+  border: 1px solid var(--cx-outline-variant);
+  border-radius: 2px;
+  background: var(--cx-surface-low);
+  color: var(--cx-on-surface-variant);
+  font-weight: 400;
+}
+.cx-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cx-footer p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--cx-on-surface-variant);
+}
+
+.cx-main {
+  flex: 1;
+  width: 100%;
+}
+/* Start and download page: one reading column. */
+.cx-narrow {
+  max-width: 768px;
+  margin: 0 auto;
+  padding: 48px 24px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+.cx-lead {
+  font-size: 16px;
+  line-height: 26px;
+  color: var(--cx-on-surface-variant);
+  max-width: 65ch;
+  margin: 12px 0 0;
+}
+.cx-note {
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--cx-on-surface-variant);
+  max-width: 65ch;
+  margin: 0;
+}
+
+@media (max-width: 48em) {
+  .cx-bar,
+  .cx-narrow {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .cx-narrow {
+    padding-top: 32px;
+  }
+  .cx-narrow h1 {
+    font-size: 24px;
+    line-height: 32px;
+  }
+}
+
+/* Calm notice (supported documents, language warning): tonal box, hairline border. */
+.cx-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--cx-outline-variant);
+  border-radius: 4px;
+  background: var(--cx-surface-low);
+  color: var(--cx-on-surface-variant);
+  font-size: 14px;
+  line-height: 22px;
+}
+.cx-notice svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+.cx-notice p {
+  margin: 0;
+}
+/* The language warning is the one notice that asks for attention: a left rule in the
+   design's tertiary colour and full-contrast text. */
+.cx-notice[data-tone="warning"] {
+  border-left: 3px solid var(--cx-tertiary);
+  color: var(--cx-on-surface);
+}
+
+/* ---- Start screen --------------------------------------------------------------------- */
+
+/* The drop zone as an empty lightbox: tonal surface, dashed outline. */
+.cx-dropzone {
+  background: var(--cx-surface-low);
+  border: 1px dashed var(--cx-outline);
+  border-radius: 4px;
+  color: var(--cx-on-surface);
+  transition: background-color 100ms ease-out;
+}
+.cx-dropzone:hover {
+  background: var(--cx-surface-container);
+}
+.cx-dropzone[data-accept] {
+  border-color: var(--cx-primary);
+  background: var(--cx-surface-container);
+}
+.cx-dropzone[data-reject] {
+  border-color: var(--cx-error);
+}
+.cx-dropzone-icon {
+  color: var(--cx-primary);
+}
+
+/* Text field: white sheet, and a border in "outline" (4.7:1 on white, 3:1 is the bar for
+   the edge of a control); the design's hairline would be 1.7:1 here. */
+.cx-input {
+  --input-bg: var(--cx-surface-lowest);
+  --input-bd: var(--cx-outline);
+  --input-bd-focus: var(--cx-primary);
+  color: var(--cx-on-surface);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+/* ---- Result view ---------------------------------------------------------------------- */
+
+/* Three parts on wide screens: overview (~28%), Röntgenbild strip (28px), document. */
+.cx-result {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 24px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.cx-result > .cx-notice {
+  grid-column: 1 / -1;
+}
 @media (min-width: 62em) {
-  .overview {
+  .cx-result {
+    grid-template-columns: minmax(280px, 28%) 28px minmax(0, 1fr);
+  }
+  .cx-overview,
+  .cx-strip-wrap {
     position: sticky;
-    top: 76px;
-    max-height: calc(100vh - 92px);
+    top: 24px;
+    max-height: calc(100vh - 48px);
+  }
+  .cx-overview {
     overflow-y: auto;
   }
+  .cx-strip-wrap {
+    height: calc(100vh - 48px);
+  }
+}
+@media (max-width: 48em) {
+  .cx-result {
+    padding: 16px;
+  }
+}
+
+.cx-overview {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding: 24px;
+  background: var(--cx-surface-lowest);
+  border: 1px solid var(--cx-outline-variant);
+  border-radius: 4px;
+}
+.cx-overview section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.cx-section-title {
+  margin: 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--cx-outline-variant);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+}
+.cx-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.cx-readfirst li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  font-size: 14px;
+  line-height: 22px;
+}
+.cx-readfirst li + li {
+  border-top: 1px solid var(--cx-surface-variant);
+}
+.cx-readfirst-name {
+  display: flex;
+  flex-direction: column;
+}
+.cx-readfirst .cx-link {
+  text-align: right;
+}
+
+/* Topic filter: real buttons with aria-pressed (keyboard reachable). */
+.cx-filters {
+  gap: 4px;
+}
+.cx-filter {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: none;
+  color: var(--cx-on-surface);
+  font: inherit;
+  font-size: 14px;
+  line-height: 22px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 100ms ease-out;
+}
+.cx-filter:hover:not(:disabled) {
+  background: var(--cx-surface-low);
+}
+.cx-filter[aria-pressed="true"] {
+  background: var(--cx-surface-container);
+  border-color: var(--cx-outline-variant);
+}
+/* Groups without clauses: not clickable, text in "outline" (4.7:1 light, 6:1 dark). */
+.cx-filter:disabled {
+  color: var(--cx-outline);
+  cursor: default;
+}
+.cx-filter-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.cx-swatch {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.cx-missing li {
+  font-size: 14px;
+  line-height: 22px;
+  padding: 2px 0;
+}
+
+/* Röntgenbild: one thin mark per clause, coloured by topic group, on a film-like track. */
+.cx-strip-wrap {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.cx-strip {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 2px;
+  min-height: 0;
+  max-height: 100%;
+  background: var(--cx-surface-low);
+  border: 1px solid var(--cx-outline-variant);
+  border-radius: 2px;
+}
+.cx-mark {
+  position: relative;
+  display: block;
+  flex: 1 1 0;
+  min-height: 2px;
+  max-height: 10px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background-color: var(--mark-color);
+  cursor: pointer;
+  transition: opacity 100ms ease-out;
+}
+/* Unsure clause: the design's diagonal hatching over the tint. */
+.cx-mark[data-unsure="true"] {
+  background-image: repeating-linear-gradient(
+    135deg,
+    transparent 0 3px,
+    var(--cx-surface-lowest) 3px 4.5px
+  );
+}
+/* Clauses hidden by the topic filter stay on the map, faded. */
+.cx-mark[data-filtered="true"] {
+  opacity: 0.3;
+}
+/* Scan line: the clause currently at the top of the reading area. */
+.cx-mark[data-current="true"]::after {
+  content: "";
+  position: absolute;
+  left: -4px;
+  right: -4px;
+  top: 50%;
+  height: 2px;
+  margin-top: -1px;
+  background: var(--cx-primary);
+}
+/* Selected clause (jumped to or opened): a ring in the primary colour. */
+.cx-mark[data-selected="true"] {
+  outline: 2px solid var(--cx-primary);
+  outline-offset: 0;
+  z-index: 1;
+}
+.cx-strip-tip {
+  position: fixed;
+  z-index: 30;
+  padding: 4px 8px;
+  border-radius: 2px;
+  background: var(--cx-inverse-surface);
+  color: var(--cx-inverse-on-surface);
+  white-space: nowrap;
+  pointer-events: none;
+}
+/* Narrow screens: the strip lies across the top of the document, marks side by side. */
+@media (max-width: 61.99em) {
+  .cx-strip {
+    flex-direction: row;
+    height: 28px;
+  }
+  .cx-mark {
+    max-height: none;
+    max-width: 10px;
+    min-width: 2px;
+  }
+  .cx-mark[data-current="true"]::after {
+    left: 50%;
+    right: auto;
+    top: -4px;
+    bottom: -4px;
+    width: 2px;
+    height: auto;
+    margin: 0 0 0 -1px;
+  }
+}
+
+/* Document column. */
+.cx-document {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.cx-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.cx-status p {
+  margin: 0;
+  color: var(--cx-on-surface-variant);
+}
+.cx-filter-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 22px;
+  margin: 0;
+}
+
+.cx-clause {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 24px;
+  background: var(--cx-surface-lowest);
+  border: 1px solid var(--cx-outline-variant);
+  border-radius: 4px;
+  scroll-margin-top: 24px;
+}
+.cx-clause:focus {
+  outline: none;
+}
+.cx-clause:focus-visible {
+  outline: 2px solid var(--cx-primary);
+  outline-offset: 2px;
+}
+/* The clause jumped to or opened: a plain left rule in the primary colour. */
+.cx-clause[data-selected="true"] {
+  border-left: 3px solid var(--cx-primary);
+  padding-left: 22px;
+}
+.cx-clause-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.cx-clause-title {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+.cx-clause-title h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+}
+.cx-clause-tags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  max-width: 55%;
+}
+@media (max-width: 48em) {
+  .cx-clause {
+    padding: 16px;
+  }
+  .cx-clause[data-selected="true"] {
+    padding-left: 14px;
+  }
+  .cx-clause-head {
+    flex-direction: column;
+    gap: 8px;
+  }
+  .cx-clause-tags {
+    justify-content: flex-start;
+    max-width: none;
+  }
+}
+/* Topic badge: tonal chip, dot in the group tint, label in uppercase. */
+.cx-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border: 1px solid var(--cx-outline-variant);
+  border-radius: 2px;
+  background: var(--cx-surface-low);
+  color: var(--cx-on-surface-variant);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+.cx-badge .cx-swatch {
+  width: 8px;
+  height: 8px;
+}
+/* "unsicher" chip: dashed border and hatching, never a warning colour (design: calm). */
+.cx-unsure {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 1px dashed var(--cx-outline);
+  border-radius: 2px;
+  background: var(--cx-surface-low);
+  color: var(--cx-on-surface-variant);
+}
+.cx-details-toggle {
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: none;
+  color: var(--cx-on-surface-variant);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  cursor: pointer;
+}
+.cx-details-toggle:hover {
+  background: var(--cx-surface-low);
+  color: var(--cx-on-surface);
+}
+.cx-details-toggle[aria-expanded="true"] {
+  border-color: var(--cx-outline-variant);
+  color: var(--cx-on-surface);
+}
+
+/* Clause text keeps the line breaks of list items inside a paragraph. The text is
+   clickable to show details (the Details button is the accessible way). */
+.cx-clause-text {
+  margin: 0;
+  max-width: 75ch;
+  font-size: 14px;
+  line-height: 22px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.cx-details {
+  padding: 8px 12px;
+  border: 1px solid var(--cx-outline-variant);
+  border-radius: 2px;
+  background: var(--cx-surface-low);
+  color: var(--cx-on-surface-variant);
+  font-size: 14px;
+  line-height: 22px;
+}
+.cx-details p {
+  margin: 0;
+}
+.cx-details strong {
+  color: var(--cx-on-surface);
+  font-weight: 500;
+}
+
+/* ---- Download page ------------------------------------------------------------------- */
+
+.cx-platforms {
+  background: var(--cx-surface-lowest);
+  border: 1px solid var(--cx-outline-variant);
+  border-radius: 4px;
+}
+.cx-platform {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 24px;
+}
+.cx-platform + .cx-platform {
+  border-top: 1px solid var(--cx-outline-variant);
+}
+.cx-platform h2 {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+}
+/* "Noch nicht verfügbar": a status label, not a disabled button (nothing to click yet). */
+.cx-status-chip {
+  padding: 7px 12px;
+  border: 1px solid var(--cx-outline-variant);
+  border-radius: 4px;
+  background: var(--cx-surface-low);
+  color: var(--cx-on-surface-variant);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Planned features: the text takes the room, the status chip stays on the right. */
+.cx-planned-text {
+  flex: 1 1 320px;
+}
+.cx-status-chip[data-status="in Arbeit"] {
+  border-color: var(--cx-primary);
+  color: var(--cx-primary);
+}
+
+/* Running text on the "So funktioniert es" page. */
+.cx-prose {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 16px;
+  line-height: 26px;
+  max-width: 65ch;
+}
+.cx-prose p,
+.cx-prose ol,
+.cx-prose ul {
+  margin: 0;
+}
+.cx-prose ol,
+.cx-prose ul {
+  padding-left: 1.4em;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
