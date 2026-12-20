@@ -6,6 +6,9 @@ authors = [
     { name = "mutabalShawandar", email = "omar.github999@gmail.com" }
 ]
 requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+readme = "README.md"
 # Loose lower bounds on purpose: Colab ships its own numpy/pandas/sklearn and we don't want
 # `pip install` there to replace them. Exact local versions are pinned in uv.lock.
 dependencies = [

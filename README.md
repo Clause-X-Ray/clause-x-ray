@@ -1,0 +1,115 @@
+<p align="center">
+  <img src="frontend/public/favicon.svg" width="96" height="96" alt="Clause X-ray logo">
+</p>
+
+<h1 align="center">Clause X-ray</h1>
+
+<p align="center">
+  Shows which topics the clauses of German online-shop terms and conditions (AGB) cover,
+  clause by clause.
+</p>
+
+Upload or paste the AGB of an online shop. Clause X-ray splits them into clauses and gives each
+clause one of 22 topics: payment, prices, delivery, withdrawal, warranty, liability, personal
+data, place of jurisdiction and more. The result is a map of the document. You can see what it
+covers and jump straight to the parts that matter to you. The app is in German.
+
+**Not legal advice.** The topics come from a machine-learning model and can be wrong. Read the
+clauses yourself; the app only helps you find them.
+
+**Scope.** The model was trained on the AGB of online shops selling goods. For other documents
+(services, software, rental contracts) the results are less reliable, and the app warns when a
+document does not look like shop AGB.
+
+## Versions
+
+| Version | Where your text goes | Status |
+|---|---|---|
+| Run it locally (Docker or Python) | Stays on your computer | Available, see below |
+| Hosted, on a [Hugging Face Space](https://huggingface.co/spaces/clause-x-ray/clause-x-ray) | Sent to the Space and processed there; not stored or logged by the app | First public release |
+| In the browser | Stays in your browser; the model is downloaded once from Hugging Face | Planned |
+| Windows desktop app | Stays on your computer, works offline | Planned, released only once it is code-signed |
+
+## Run it locally
+
+Locally the app makes no outgoing requests: the model is read from disk, the page loads nothing
+from the internet, and uploaded text is never saved or logged.
+
+You need the fine-tuned model (about 440 MB). Download it from the Hugging Face Hub into
+`models/` (you need [uv](https://docs.astral.sh/uv/)):
+
+```bash
+git clone https://github.com/clause-x-ray/clause-x-ray.git
+cd clause-x-ray
+uv run --group encoder hf download clause-x-ray/gbert-base-agb --local-dir models/gbert-base-seed43
+```
+
+**With Docker** (nothing else to install):
+
+```bash
+docker compose up --build
+```
+
+**Without Docker** (Python 3.12 via uv, and Node.js for the frontend):
+
+```bash
+uv sync --group app --group encoder
+cd frontend && npm ci && npm run build && cd ..
+uv run --group app --group encoder clause-xray serve
+```
+
+Then open http://localhost:8000. The app listens on this computer only. More options, the API
+and the development setup: [docs/app.md](docs/app.md).
+
+## How it works
+
+1. **Data.** [AGB-DE](https://github.com/DaBr01/AGB-DE): 3,764 clauses from 93 German consumer
+   contracts, labelled by experts with 22 topics. Cleaned in `clause_xray.clean` (notebook 01).
+2. **Split by contract, not by clause.** Shops reuse legal templates, so a random clause split
+   would test the model on text it has already seen. 17 contracts are held out as the test set
+   and never used for training or model selection.
+3. **Model.** [gbert-base](https://huggingface.co/deepset/gbert-base) fine-tuned for topic
+   classification (notebook 03), chosen by validation score.
+4. **App.** FastAPI backend and React frontend. The backend splits a document into clauses,
+   checks the language and classifies each clause.
+
+| Model (AGB-DE test, 767 clauses) | Accuracy | Macro-F1 |
+|---|---|---|
+| TF-IDF + logistic regression (baseline) | 82.1% | 78.6% |
+| gbert-base, fine-tuned, the released model (seed 43) | 84.6% | 80.0% |
+
+Details, error analysis and what the numbers mean: [docs/results.md](docs/results.md). Every
+problem we hit and how it was fixed: [docs/errors-and-fixes.md](docs/errors-and-fixes.md).
+Plans: [docs/app-plan.md](docs/app-plan.md).
+
+## Repository layout
+
+| Path | What is there |
+|---|---|
+| `src/clause_xray/` | Python package: data, cleaning, splits, training, evaluation, CLI (`clause-xray`) |
+| `src/clause_xray/app/` | The app backend (FastAPI) |
+| `frontend/` | The app frontend (React, Vite, Mantine) |
+| `notebooks/` | Data exploration, training on Colab, results |
+| `data/splits/` | The contract-level split (committed); datasets are downloaded, not committed |
+| `docs/` | Results, app docs, plans, codebook, errors and fixes |
+| `tests/` | `uv run pytest` |
+| `packaging/`, `scripts/` | Desktop build, deployment helpers |
+
+## Contributing
+
+Labelled data in any language and for any kind of document where labelling helps, model
+weights, code and bug reports are welcome. Requests for other document types need labelled
+data. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first.
+
+## Licence
+
+- **Code:** [Apache License 2.0](LICENSE).
+- **Model and data:** [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The model
+  is trained on AGB-DE, which is licensed CC BY-SA 4.0, so the model and any data derived from
+  AGB-DE are shared under the same licence.
+
+AGB-DE: Daniel Braun and Florian Matthes. *AGB-DE: A Corpus for the Automated Legal
+Assessment of Clauses in German Consumer Contracts.* ACL 2024.
+[github.com/DaBr01/AGB-DE](https://github.com/DaBr01/AGB-DE)
+
+The base model [deepset/gbert-base](https://huggingface.co/deepset/gbert-base) is licensed MIT.
