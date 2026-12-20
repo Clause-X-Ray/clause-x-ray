@@ -1,0 +1,77 @@
+name: Bug report
+description: Something does not work as expected.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Issues in English or German are both fine.
+
+        **Do not paste confidential documents or personal data.** If the problem happens with a
+        published AGB, link it (URL) or quote only the clauses that matter.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: A short description of the problem.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to reproduce
+      description: The steps that lead to the problem, so someone else can see it too.
+      placeholder: |
+        1. Open the app ...
+        2. Upload / paste ...
+        3. Click ...
+        4. See ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: version
+    attributes:
+      label: Which version of the app?
+      options:
+        - Run locally with Docker
+        - Run locally without Docker (clause-xray serve)
+        - Hosted version (Hugging Face Space)
+        - In the browser
+        - Windows desktop app
+        - Not the app (training, notebooks, CLI)
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: System and browser
+      description: Operating system, browser and their versions, if relevant.
+      placeholder: e.g. Windows 11, Firefox 146
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots
+      description: >
+        If the problem is visible, add screenshots (drag them into this field). Hide or crop
+        anything personal first.
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log output
+      description: >
+        Error messages from the terminal or log file, if any. Logs contain counts and timings,
+        never document text.
+      render: text

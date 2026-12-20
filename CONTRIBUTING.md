@@ -14,7 +14,8 @@ Thanks for helping. Issues and pull requests in English or German are both fine.
   language. A model switcher in the app is planned ([docs/app-plan.md](docs/app-plan.md),
   step 8), so several models can be offered side by side.
 - **Code, bug reports and fixes**, especially to the clause splitter, the PDF cleaning and the
-  app.
+  app. For bugs, use the bug report form (New issue, Bug report): it asks how to reproduce the
+  problem and for screenshots where they help.
 
 ### Requests for other document types
 
