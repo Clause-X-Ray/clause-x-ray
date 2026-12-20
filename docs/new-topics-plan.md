@@ -1,0 +1,83 @@
+# Plan: topics beyond the 22 AGB-DE topics
+
+**Why.** The topic judge (notebook 05, `docs/results.md` section 4) flags about a third of the clauses from the 45 collected shops as outside the 22 AGB-DE topics, against 5% on AGB-DE test. The gap is in services and subscriptions. gbert cannot show it: it must pick one of the 22 topics and often does so with high confidence. Termination and contract term is the clearly supported candidate. The other candidates rest on few shops (see results, section 4).
+
+**Goal.** gbert gives the right topic for the main uncovered clause types, starting with termination, while the 22 existing topics score as before. For clauses that still fit nothing, the app says so instead of showing a wrong topic.
+
+**Principles.**
+- **The 22 topics stay as they are.** AGB-DE test keeps measuring them, so results stay comparable with notebooks 03-05.
+- **One topic per clause, as in training.** Only 1% of AGB-DE clauses have more than one topic.
+- **Labels are made by a person.** The judge may suggest labels, but every label used for training or evaluation is confirmed by reading the clause.
+- **Split by shop, never by clause.** It is the same reason as the contract split: shops reuse their own wording.
+- **Frozen encoder first.** New classifier rows on top of the fine-tuned gbert, trained on CPU. Retraining the encoder only if this is not good enough.
+
+---
+
+## Step 1: Read and write the codebook
+
+Read the flagged clauses (`data/merged/judge_flagged_<spec>.csv`), about 20 per candidate, spread over shops. For each new topic, write `docs/codebook.md`:
+- the definition;
+- what belongs in it, and what does not;
+- the boundary with the nearest existing topics, with one example each.
+
+The boundaries matter most:
+- **termination** against **withdrawal**: cancelling a subscription is not the statutory right of withdrawal. Also against **conclusionOfContract** (contract term at signing) and **changes**.
+- **customer account** against **personalData** and **conclusionOfContract**.
+- **user obligations** against **codeOfConduct** (the company's own commitments) and **liability**.
+
+A candidate becomes a topic only if it shows up in clearly more than 2-3 shops. Otherwise it stays "other" for now.
+
+**Done when:** the codebook lists the new topics (expected: termination plus 0-3 others), each with a definition, boundaries and examples.
+
+## Step 2: Label
+
+**What gets labelled.**
+- **Positives:** for each new topic, 30-50 clauses from as many shops as possible, at most about 5 per shop so no single shop's wording dominates.
+- **Hard negatives:** about 100 clauses from the collected shops that belong to an existing topic, above all the ones that look like a new topic (withdrawal, conclusionOfContract, personalData). Without them the model learns "collected-shop wording = new topic", because AGB-DE would be its only source of old-topic examples.
+- **Evaluation shops:** pick about 8 of the 45 shops in advance, across sectors, and label all of their clauses fully. They are never used for training.
+
+**How.**
+- One CSV, `data/labels/new_topics.csv`, with columns `id`, `topic` and `note`. It is committed, because it holds clause ids only, never clause text: the collected AGB texts stay out of the repo.
+- A small labelling notebook shows the clause, gbert's topic and the judge's suggestion, and writes the CSV.
+- **Optional pre-labels.** A second judge run with the new topics as options, on the collected shops only (public text). It takes about an hour on the free tier, and it only sorts the clauses so that likely candidates come first.
+
+**Done when:** the minimum counts are reached and the evaluation shops are fully labelled. Then a check table goes into the notebook: clauses per topic and shop, train against evaluation.
+
+## Step 3: Train the new rows on the frozen encoder
+
+1. Compute gbert's clause vectors once, for AGB-DE (train and test) and the collected shops. This takes about 6 minutes per 3,000 clauses on CPU, and the vectors are cached.
+2. Extend the classifier from 22 to 22 + k outputs: the old 22 rows are copied unchanged, and the new rows are trained on the training vectors (AGB-DE train plus the labelled collected clauses outside the evaluation shops). There are two variants to compare:
+   - **(a) Only the new rows train.** The old rows stay frozen, so AGB-DE predictions can change only where a new topic wins.
+   - **(b) The whole head trains**, starting from the old head.
+3. Class weights, as in fine-tuning: the new topics have few examples.
+
+**Done when:**
+- AGB-DE test macro-F1 over the 22 topics drops by at most 0.5 points (now 80.0%);
+- the new topics score well on the evaluation shops: target F1 0.7 or more for termination;
+- a table compares old and new models on both test sets.
+
+Two fallbacks if these targets are missed: unfreeze the last encoder layers (on Colab), or label more clauses.
+
+## Step 4: "Not classified" for what still fits nothing
+
+Some clauses will still fit no topic. The app should say "no topic fits" rather than show a confident wrong topic. Options, measured on the evaluation shops:
+- **novelty score:** distance of the clause vector to the training clauses, still to be built;
+- **low confidence:** a threshold on the top probability;
+- **an explicit "other" class**, trained from labelled "other" clauses.
+
+The threshold is set so that AGB-DE test stays near 5% false alarms, as for the judge.
+
+## Step 5: In the app
+
+- New topics in `app/topics.py`: German names, group, and whether they belong in "Read first". Termination clearly does.
+- "Not classified" shown as its own group.
+- `docs/results.md` updated, and a new model version in the app.
+
+---
+
+## Open decisions
+
+1. Which candidates go into the first round. This depends on the reading in step 1. Proposed: termination alone, or termination plus the candidates that appear in enough shops.
+2. Whether to run the judge again with the new topics as pre-labels (step 2).
+3. Which shops are the evaluation shops.
+4. Whether to label in the notebook or in a spreadsheet.
