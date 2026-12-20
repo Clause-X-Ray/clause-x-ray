@@ -322,15 +322,21 @@ def test_log_files_are_capped(tmp_path):
 
 
 def test_release_model_source_refuses_placeholders_and_branches(tmp_path):
-    """The release build must fail clearly until the model is pinned (repo, commit, SHA-256)."""
+    """The release build fails clearly unless the model is pinned (repo, commit, SHA-256)."""
     import importlib.util
 
     root = Path(__file__).resolve().parents[1]
     spec = importlib.util.spec_from_file_location("fetch_release_model", root / "scripts" / "fetch_release_model.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
+    # The committed file is pinned (model published 2026-12-20) and must stay valid.
+    committed = mod.load_config()
+    assert committed["repo"] == "clause-x-ray/gbert-base-agb-onnx"
+    assert len(committed["revision"]) == 40
+    placeholder = {"repo": "someone/model", "revision": "REPLACE-ME", "files": {"model.int8.onnx": "REPLACE-ME-sha256"}}
+    (tmp_path / "src.json").write_text(json.dumps(placeholder), encoding="utf-8")
     with pytest.raises(SystemExit, match="placeholders"):
-        mod.load_config()  # the committed file, until the model is published
+        mod.load_config(tmp_path / "src.json")
     cfg = {"repo": "someone/model", "revision": "main", "files": {"model.int8.onnx": "ab" * 32}}
     (tmp_path / "src.json").write_text(json.dumps(cfg), encoding="utf-8")
     with pytest.raises(SystemExit, match="40-character"):

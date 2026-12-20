@@ -1,12 +1,12 @@
 {
-  "_comment": "Where the release build gets the int8 ONNX model (scripts/fetch_release_model.py). The ONNX model is not published yet: after uploading the output of `clause-xray export-onnx` to this Hub repo, fill in revision (a commit hash, not a branch) and the SHA-256 of each file.",
+  "_comment": "Where the release build gets the int8 ONNX model (scripts/fetch_release_model.py): the commit of the Hub repo and the SHA-256 of each file. Published from Colab with notebook 08 on 2026-12-20. A new export means a new commit: update revision and hashes together.",
   "repo": "clause-x-ray/gbert-base-agb-onnx",
-  "revision": "REPLACE-ME-with-a-40-character-commit-hash",
+  "revision": "b3544882599baeb5583bdf6f427f98523c78ac0f",
   "files": {
-    "model.int8.onnx": "REPLACE-ME-sha256",
-    "config.json": "REPLACE-ME-sha256",
-    "tokenizer.json": "REPLACE-ME-sha256",
-    "tokenizer_config.json": "REPLACE-ME-sha256",
-    "export.json": "REPLACE-ME-sha256"
+    "model.int8.onnx": "7401375412996615417dd6e27231c66ff57e0c2aef24b08842398583902483b0",
+    "config.json": "b6f6d70e33639e6cfcef4a00e6b88904678a643151936c6f4ed4222f9e28fc43",
+    "tokenizer.json": "744595973b08374a015891318e715841686e8a3e9530b9626727c69cc3a9c520",
+    "tokenizer_config.json": "12ce349d271ce9ecfeedcdf6a8973cd3f6213885b127f025a82a1b09c42efbe4",
+    "export.json": "78fba9c7da9be0832ad3488d4ab95061361ef0bb995885b3cdae231b7de4e5a8"
   }
 }
