@@ -8,8 +8,10 @@ import { ContributeLink } from "./ExternalLinks";
 
 type Status = "in Arbeit" | "geplant";
 
-// Source: docs/new-topics-plan.md (new topics, "Kein Thema passt") and docs/app-plan.md
-// steps 2-5 (other AGB types, read carefully and notes, desktop app, web version).
+// Source: docs/new-topics-plan.md (new topics) and docs/app-plan.md steps 3-5 and 7 (read
+// carefully and notes, desktop app, web version, local AI assistant). Not listed on purpose: clauses that fit
+// no topic are covered today by "Sonstiges", and AGB beyond online shops come before the
+// open-source release, not in a later one.
 export const PLANNED: { title: string; text: string; status: Status }[] = [
   {
     title: "Weitere Klauselthemen",
@@ -17,18 +19,13 @@ export const PLANNED: { title: string; text: string; status: Status }[] = [
     status: "in Arbeit",
   },
   {
-    title: "„Kein Thema passt“",
-    text: "Klauseln, die zu keinem Thema gehören, werden als solche gekennzeichnet statt einem falschen Thema zugeordnet.",
-    status: "geplant",
-  },
-  {
-    title: "AGB über Online-Shops hinaus",
-    text: "AGB von Dienstleistungen und Abos werden zuverlässig erkannt.",
-    status: "geplant",
-  },
-  {
     title: "Stellen zum genauen Lesen und eigene Notizen",
     text: "Hinweise auf Fristen, Verlängerungen, Gebühren und Haftungsgrenzen, immer als Hinweis, nie als rechtliche Bewertung; dazu Notizen pro Klausel, die auf Ihrem Gerät bleiben.",
+    status: "geplant",
+  },
+  {
+    title: "Kleiner lokaler KI-Assistent",
+    text: "Ein kleines Sprachmodell (LFM), das direkt auf Ihrem Computer läuft und beim Lesen der AGB hilft. Der Text verlässt dabei den Computer nicht.",
     status: "geplant",
   },
   {

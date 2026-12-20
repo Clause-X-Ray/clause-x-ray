@@ -12,6 +12,7 @@ The app is built in steps. Each step is small enough to review on its own, and l
 | 4 | Downloadable offline desktop app (Windows, Linux) | steps 1-2, ONNX export | planned |
 | 5 | Free public web version | step 1 (5a), ONNX export (5b) | planned |
 | 6 | Demo embedded in the author's website (omartra.de) | 5a (option a), 5b (option b) | planned |
+| 7 | Small local AI assistant (LFM) in the desktop app | step 4 | planned |
 
 ---
 
@@ -151,3 +152,16 @@ A visitor of omartra.de opens Clause X-ray as a popup over the website and tries
 - rate limiting is on and tested;
 - the sample AGB, the "Demo" mark and the link to the full app are there;
 - for (b): the model loads only on opening, with progress, and no request leaves the browser after that (checked in the network tab).
+
+## Step 7: small local AI assistant (planned, plan only)
+
+A small language model from Liquid AI's LFM family ("Liquid Foundation Models"; exact model to be chosen) as an assistant in the desktop app (step 4), to help the user read the AGB.
+
+- **Offline:** it runs on the user's computer; no document text leaves the machine.
+- **What it does** is decided later; the UI promises nothing beyond "helps with reading".
+
+**Open points, to settle before it ships:**
+- which model size fits (quality against speed on a laptop CPU);
+- the licence of the chosen model: to be checked before shipping, nothing is assumed here;
+- the runtime (e.g. ONNX, or llama.cpp with GGUF) and how it is bundled with the desktop app;
+- RAM and CPU needs on a laptop without GPU, measured, next to the gbert classifier.
