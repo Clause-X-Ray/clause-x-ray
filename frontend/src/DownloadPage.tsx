@@ -3,6 +3,7 @@
 // linking to a file.
 import { Title } from "@mantine/core";
 
+import { GitHubStarLink } from "./ExternalLinks";
 import { BackIcon } from "./icons";
 import { PrivacyText, type Deployment } from "./privacy";
 
@@ -43,6 +44,15 @@ export function DownloadPage({ onBack, deployment }: Props) {
           </div>
         ))}
       </section>
+
+      <div>
+        <p className="cx-note">
+          Sie möchten die Entwicklung verfolgen oder unterstützen? Ein Stern auf GitHub hilft.
+        </p>
+        <div style={{ marginTop: 12 }}>
+          <GitHubStarLink />
+        </div>
+      </div>
 
       {deployment !== "hosted" && (
         <p className="cx-note">

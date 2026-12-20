@@ -4,6 +4,7 @@
 import { Title } from "@mantine/core";
 
 import { BackLink } from "./DownloadPage";
+import { ContributeLink } from "./ExternalLinks";
 
 type Status = "in Arbeit" | "geplant";
 
@@ -66,6 +67,16 @@ export function PlannedPage({ onBack }: { onBack: () => void }) {
           </li>
         ))}
       </ul>
+
+      <div>
+        <p className="cx-note">
+          Clause X-ray ist ein offenes Projekt. Hinweise, Fehlerberichte und Beiträge sind
+          willkommen.
+        </p>
+        <div style={{ marginTop: 12 }}>
+          <ContributeLink />
+        </div>
+      </div>
     </div>
   );
 }

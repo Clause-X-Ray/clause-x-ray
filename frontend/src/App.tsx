@@ -9,8 +9,10 @@ import { useEffect, useRef, useState } from "react";
 
 import { fetchHealth, type ClassifyResult, type Health } from "./api";
 import { DownloadPage } from "./DownloadPage";
+import { ContributeLink, GitHubStarLink } from "./ExternalLinks";
 import { HowItWorksPage } from "./HowItWorksPage";
 import { LogoMark } from "./icons";
+import { WEBSITE_LABEL, WEBSITE_URL } from "./links";
 import { PlannedPage } from "./PlannedPage";
 import { deploymentOf } from "./privacy";
 import { ResultView } from "./ResultView";
@@ -108,6 +110,7 @@ export function App() {
             >
               So funktioniert es
             </a>
+            <GitHubStarLink compact />
             <a
               className="cx-button"
               href={PAGE_HASH.download}
@@ -159,6 +162,11 @@ export function App() {
             <a className="cx-link" href={PAGE_HASH.planned}>
               Geplante Funktionen
             </a>
+            <a className="cx-link" href={WEBSITE_URL} target="_blank" rel="noopener noreferrer">
+              {WEBSITE_LABEL}
+              <span className="cx-sr-only"> (öffnet in neuem Tab)</span>
+            </a>
+            <ContributeLink />
           </nav>
         </div>
       </footer>
