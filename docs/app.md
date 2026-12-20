@@ -17,7 +17,7 @@ Then open http://localhost:8000 (published on this computer only). Stop with Ctr
 - **Daily development without rebuilding**: `docker compose -f compose.yaml -f compose.dev.yaml up`. It mounts `src/` and `frontend/dist` from your disk. After a Python change: `docker compose restart app` (about 5 s, the model reloads). After a frontend change: `cd frontend && npm run build` and reload the page.
 - **When to rebuild** (`docker compose build`): only after changing `pyproject.toml` / `uv.lock` or `frontend/package-lock.json`. Rebuilds are fast: dependencies sit in their own image layers, and npm and uv keep their download caches between builds.
 - **PyTorch is the CPU build** (about 200 MB instead of several GB of CUDA libraries); the app does not use a GPU.
-- **One container per checkout at most:** the compose project name is fixed (`clause-xray`), so `up` replaces the running app container instead of starting a second one.
+- **One app container at most:** the compose project name is fixed (`clause-xray`), so `up` from the main checkout or any worktree replaces the running app container instead of starting a second one.
 - **Offline:** the container runs with `HF_HUB_OFFLINE=1` / `TRANSFORMERS_OFFLINE=1`, so the model is never fetched from the internet.
 
 ## Run the app without Docker
