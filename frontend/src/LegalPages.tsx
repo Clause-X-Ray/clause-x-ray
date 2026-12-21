@@ -6,6 +6,9 @@
 // top, because what is said about Vercel and the model download does not apply to them the
 // same way. Keep the text in line with what the code does (privacy.tsx, browser/modelStore.ts,
 // vercel.json); if a feature starts sending or storing data, this page must change with it.
+// The desktop app (desktop={true}) gets its own note on top. The section on its update check
+// (clause_xray/updates.py, the one request it makes, to GitHub) is shown there and on the web
+// version, whose address the desktop app's PRIVACY.txt gives as the full privacy policy.
 //
 // The operator data mirrors the Impressum on omartra.de. Whoever runs their own public copy
 // of this app must replace OPERATOR with their own details.
@@ -99,12 +102,30 @@ export function ImpressumPage({ onBack }: { onBack: () => void }) {
   );
 }
 
-export function PrivacyPage({ onBack, deployment }: { onBack: () => void; deployment: Deployment }) {
+interface PrivacyProps {
+  onBack: () => void;
+  deployment: Deployment;
+  desktop?: boolean;
+  // Desktop app: whether its update check is on (the intro says what the app sends).
+  updateCheck?: boolean;
+}
+
+export function PrivacyPage({ onBack, deployment, desktop = false, updateCheck = false }: PrivacyProps) {
   return (
     <div className="cx-narrow">
       <Header title="Datenschutzerklärung" onBack={onBack} />
 
-      {deployment === "local" && (
+      {desktop && (
+        <p className="cx-lead">
+          Sie nutzen die Desktop-App von Clause X-ray. Ihre Dokumente und das Modell bleiben auf
+          Ihrem Computer.{" "}
+          {updateCheck
+            ? "Die App sendet nur eine Anfrage: Beim Start fragt sie bei GitHub nach, ob es eine neuere Version gibt (siehe „Suche nach Updates“)."
+            : "Die Suche nach Updates ist ausgeschaltet, die App sendet keine Daten (siehe „Suche nach Updates“)."}{" "}
+          Die übrigen Angaben gelten für die Web-Version unter {WEB_VERSION_HOST}.
+        </p>
+      )}
+      {!desktop && deployment === "local" && (
         <p className="cx-lead">
           Sie nutzen Clause X-ray auf Ihrem eigenen Computer. Diese Version sendet keine Daten:
           Ihre Dokumente, das Modell und die Seite bleiben auf Ihrem Computer. Die folgenden
@@ -124,6 +145,39 @@ export function PrivacyPage({ onBack, deployment }: { onBack: () => void; deploy
           {OPERATOR.name}, {OPERATOR.street}, {OPERATOR.city}. E-Mail: <Mail />
         </p>
       </Section>
+
+      {/* Also on the web version's page: the desktop app's PRIVACY.txt points there. */}
+      {(desktop || deployment === "browser") && (
+        <Section title="Suche nach Updates (Desktop-App)">
+          <p>
+            Wenn die Suche nach Updates eingeschaltet ist, fragt die Desktop-App bei jedem Start einmal bei GitHub (api.github.com) nach, ob es
+            eine neuere Version gibt. Dabei verarbeitet GitHub die technisch notwendigen Daten,
+            insbesondere Ihre IP-Adresse, den Zeitpunkt und eine allgemeine Kennung der App
+            („clause-x-ray-desktop“). Ihre Dokumente und Angaben über Sie oder Ihren Computer
+            werden nicht übertragen. Gibt es eine neuere Version, zeigt die App einen Link zur
+            Download-Seite auf GitHub; heruntergeladen und installiert wird nur, wenn Sie das
+            selbst tun.
+          </p>
+          <p>
+            Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO; mein berechtigtes Interesse ist, Sie
+            auf Fehlerbehebungen und neue Versionen hinzuweisen. Anbieter: GitHub, Inc., 88 Colin
+            P. Kelly Jr. Street, San Francisco, CA 94107, USA. Dabei können Daten in die USA
+            übermittelt werden; GitHub stützt dies auf das EU-US Data Privacy Framework. Weitere
+            Informationen:{" "}
+            <External href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">
+              Datenschutzerklärung von GitHub
+            </External>
+            .
+          </p>
+          <p>
+            Ein- und ausschalten: bei der Installation mit der Option „Automatisch nach Updates
+            suchen“, danach in der Datei <code>settings.ini</code> im Programmordner (
+            <code>check=true</code> oder <code>check=false</code>). In der ZIP-Version ist die
+            Suche ausgeschaltet. Die Option <code>--no-update-check</code> schaltet sie für einen
+            Start ab.
+          </p>
+        </Section>
+      )}
 
       <Section title="Ihre Dokumente bleiben in Ihrem Browser">
         <p>

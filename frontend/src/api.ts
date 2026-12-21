@@ -59,7 +59,21 @@ export interface Health {
   // Where the app runs; decides the privacy statement (privacy.tsx). Optional: an older
   // backend does not send it, and then no privacy promise is shown at all.
   deployment?: string;
+  // True in the desktop app (desktop.py): the header then shows no "App herunterladen" but,
+  // when GitHub has a newer release, "Update auf vX" (/api/update). Missing = not desktop.
+  desktop?: boolean;
+  // Desktop app: whether the update check is on (installer option / settings.ini).
+  update_check?: boolean;
   limits: { max_characters: number; max_upload_bytes: number };
+}
+
+// The desktop app's update check (backend: clause_xray/updates.py). "checking" only if the
+// check took longer than the server waits; "failed" (offline, rate limit) shows nothing.
+export interface UpdateStatus {
+  status: "checking" | "current" | "available" | "failed";
+  current: string;
+  latest: string | null;
+  url: string | null;
 }
 
 // The API answers errors with {"detail": "..."}; the message is German and written for the
@@ -94,6 +108,11 @@ export async function classifyFile(file: File): Promise<ClassifyResult> {
 
 export async function fetchHealth(): Promise<Health> {
   return parse<Health>(await fetch("/api/health"));
+}
+
+/** Desktop app only (the route does not exist elsewhere). */
+export async function fetchUpdate(): Promise<UpdateStatus> {
+  return parse<UpdateStatus>(await fetch("/api/update"));
 }
 
 // Numbers shown to the user follow German conventions (design system, "Numbers & Units"):

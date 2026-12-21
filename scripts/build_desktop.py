@@ -311,6 +311,23 @@ def collect_licenses(app_dir: Path) -> pd.DataFrame:
     return table
 
 
+def write_privacy_and_settings(app_dir: Path) -> None:
+    """PRIVACY.txt and settings.ini next to the exe.
+
+    settings.ini says ``check=false``: that is the zip's default, because nobody was asked
+    (SignPath Foundation: contacting a host the user did not choose needs the user's say).
+    The installer shows PRIVACY.txt and overwrites settings.ini from its own option.
+    """
+    shutil.copy2(PACKAGING / "PRIVACY.txt", app_dir / "PRIVACY.txt")
+    (app_dir / "settings.ini").write_text(  # ASCII: Windows' INI API keeps editing it as such
+        "; Clause X-ray settings. See PRIVACY.txt.\n"
+        "[updates]\n"
+        "; true: ask GitHub once per start whether a newer version exists (no documents are sent).\n"
+        "check=false\n",
+        encoding="utf-8",
+    )
+
+
 def self_test(app_dir: Path) -> float:
     """Run the packaged exe with --self-test; return the wall time. Fails the build on error.
 
@@ -347,6 +364,8 @@ def stage_app(model_dir: Path, skip_frontend: bool) -> None:
     with step("Licence files"):
         table = collect_licenses(app_dir)
         log.info("%d bundled components listed in THIRD-PARTY-NOTICES.txt", len(table))
+    with step("Privacy text and settings.ini (update check off)"):
+        write_privacy_and_settings(app_dir)
     with step("Self-test of the packaged app (offline, network guard on)"):
         took = self_test(app_dir)
         log.info("Self-test process (start, load model, classify, stop): %.1fs", took)
@@ -411,7 +430,9 @@ def stage_checksums() -> None:
     if not files:
         raise SystemExit(f"Nothing to checksum in {DIST}")
     lines = [f"{sha256(p)}  {p.name}" for p in files]
-    (DIST / "SHA256SUMS.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    # LF on purpose: write_text would write CRLF on Windows, and `sha256sum -c` on Linux (the
+    # release job, and users checking the download) reads the CR as part of the file name.
+    (DIST / "SHA256SUMS.txt").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     table = pd.DataFrame(
         {"Size (MB)": [human_mb(p.stat().st_size) for p in files], "SHA-256": [line.split()[0] for line in lines]},
         index=pd.Index([p.name for p in files], name="Release file"),

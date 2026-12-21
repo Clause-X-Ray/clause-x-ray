@@ -6,10 +6,16 @@
 # the repository, on GitHub-hosted runners only: SignPath Foundation requires verifiable
 # builds for signing open-source projects (docs/code-signing-policy.md).
 #
-# Current state: UNSIGNED, for testing only. The results are uploaded as workflow artifacts
-# (kept 14 days), not attached to a GitHub release. The Windows app is published only
-# signed (user decision 2026-12-20); signing and the release upload below stay disabled
-# until the SignPath Foundation application is approved. Order once enabled:
+# Current state: UNSIGNED. The results are uploaded as workflow artifacts (kept 14 days).
+# With the input "publish" (main only) the job "prerelease" also attaches them to a DRAFT
+# pre-release v<version>: the first desktop release is an unsigned pre-release, because
+# SignPath Foundation signs only projects "already released in the form that should be
+# signed" (user decision 2026-12-21, reverses "signed only" of 2026-12-20). The draft is
+# published by hand on GitHub. Pre-releases are never offered by the app's update check
+# (src/clause_xray/updates.py); the first signed release must have a HIGHER version
+# (0.2.1 or later), or 0.2.0 installs are never told about it. Before re-running with
+# "publish" for the same version, delete the old draft (the action does not find drafts).
+# Signing stays disabled until the SignPath Foundation application is approved. Order once enabled:
 #   1. build the app folder, 2. sign the exes in it (SignPath), 3. zip + installer from the
 #   signed folder, 4. sign the installer (SignPath), 5. SHA-256 checksums of the final files,
 #   6. attach zip, installer and SHA256SUMS.txt to the GitHub release.
@@ -20,6 +26,11 @@ name: release-windows
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Attach the unsigned build to a draft pre-release v<version> (main only)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -36,6 +47,8 @@ jobs:
     # pinned version only if it is missing.
     runs-on: windows-2025
     timeout-minutes: 60
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     env:
       PYTHONUTF8: "1"
       UV_FROZEN: "1"
@@ -56,6 +69,14 @@ jobs:
           node-version: "26"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+
+      - name: Version from pyproject.toml
+        id: version
+        shell: pwsh
+        run: |
+          $v = uv run --no-project python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])"
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "unexpected version '$v'" }
+          "version=$v" >> $env:GITHUB_OUTPUT
 
       - name: Tests (incl. ONNX export and offline self-test with a tiny model)
         run: uv run --group app --group encoder --group export --group desktop pytest -q
@@ -168,3 +189,51 @@ jobs:
       #       dist/*.zip
       #       dist/*-setup.exe
       #       dist/SHA256SUMS.txt
+
+  # Unsigned draft pre-release (see the header). Separate job so only it gets write access
+  # to the repository, and only after the build, its tests and its self-test passed.
+  prerelease:
+    needs: build
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download the build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: clause-x-ray-windows-x64-unsigned
+          path: dist
+
+      - name: Check the files
+        run: |
+          set -eu
+          v="${{ needs.build.outputs.version }}"
+          ls -l dist
+          test -f "dist/clause-x-ray-$v-windows-x64.zip"
+          test -f "dist/clause-x-ray-$v-windows-x64-setup.exe"
+          cd dist && tr -d '\r' < SHA256SUMS.txt | sha256sum -c -
+
+      - name: Draft pre-release v${{ needs.build.outputs.version }}
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
+        with:
+          tag_name: v${{ needs.build.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: "v${{ needs.build.outputs.version }}: Windows desktop app (unsigned test release)"
+          draft: true
+          prerelease: true
+          fail_on_unmatched_files: true
+          body: |
+            First release of the Windows desktop app. **Unsigned test release:** Windows SmartScreen will warn ("Windows protected your PC" → "More info" → "Run anyway"). A signed release follows once code signing through SignPath Foundation is approved ([code signing policy](https://github.com/clause-x-ray/clause-x-ray/blob/main/docs/code-signing-policy.md)).
+
+            - `clause-x-ray-${{ needs.build.outputs.version }}-windows-x64-setup.exe`: installer, per user, no administrator rights. Shows the privacy text and lets you choose the update check.
+            - `clause-x-ray-${{ needs.build.outputs.version }}-windows-x64.zip`: portable, unzip and start `Clause X-ray.exe`. Update check off (see `settings.ini`).
+            - `SHA256SUMS.txt`: check with `Get-FileHash <file> -Algorithm SHA256` in PowerShell.
+
+            Documents never leave your computer. The only network request is the optional update check (one request to api.github.com per start; see `PRIVACY.txt`).
+            Built by GitHub Actions from commit ${{ github.sha }}.
+          files: |
+            dist/*.zip
+            dist/*-setup.exe
+            dist/SHA256SUMS.txt

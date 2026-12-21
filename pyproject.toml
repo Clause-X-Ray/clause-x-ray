@@ -1,6 +1,6 @@
 [project]
 name = "clause-xray"
-version = "0.1.0"
+version = "0.2.0"
 description = "Topic classification and completeness check for German consumer contract clauses (AGB), offline-first."
 authors = [
     { name = "mutabalShawandar", email = "omar.github999@gmail.com" }

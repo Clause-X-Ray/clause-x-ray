@@ -1,0 +1,42 @@
+﻿Clause X-ray – Datenschutz der Desktop-App
+==========================================
+
+Ihre Dokumente bleiben auf Ihrem Computer. Die App wertet AGB mit einem Modell aus, das
+auf Ihrem Computer läuft. Dokumente werden nicht hochgeladen, nicht gespeichert und nicht
+protokolliert. Die App hat keine Telemetrie und keine Absturzberichte.
+
+Eine Ausnahme: die Suche nach Updates
+-------------------------------------
+Wenn die Suche nach Updates eingeschaltet ist, fragt die App bei jedem Start einmal bei
+GitHub (api.github.com) nach, ob es eine neuere Version gibt. Dabei verarbeitet GitHub die
+technisch notwendigen Daten, insbesondere Ihre IP-Adresse, den Zeitpunkt und eine
+allgemeine Kennung der App ("clause-x-ray-desktop"). Ihre Dokumente und Angaben über Sie
+oder Ihren Computer werden nicht übertragen. Gibt es eine neuere Version, zeigt die App
+einen Link zur Download-Seite auf GitHub; heruntergeladen und installiert wird nur, wenn
+Sie das selbst tun.
+
+Anbieter: GitHub, Inc., 88 Colin P. Kelly Jr. Street, San Francisco, CA 94107, USA. Dabei
+können Daten in die USA übermittelt werden; GitHub stützt dies auf das EU-US Data Privacy
+Framework. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO.
+
+Ein- und ausschalten:
+- Installer: Auf der Seite "Zusätzliche Aufgaben auswählen" können Sie "Automatisch nach
+  Updates suchen" abwählen. Bei jedem Update per Installer gilt wieder diese Auswahl.
+- ZIP-Version: Die Suche ist aus. Zum Einschalten in der Datei settings.ini im
+  Programmordner "check=false" in "check=true" ändern.
+- Jederzeit: settings.ini im Programmordner bearbeiten, oder die App mit der Option
+  --no-update-check starten.
+
+Die vollständige Datenschutzerklärung steht in der App unter "Datenschutz" und unter
+https://clause-xray.omartra.de/#datenschutz.
+
+
+Privacy (English summary)
+-------------------------
+Your documents never leave your computer: the model runs locally, nothing is uploaded,
+stored or logged, and there is no telemetry. The only network request is the optional
+update check: if it is on, the app asks GitHub (api.github.com) once per start whether a
+newer version exists. GitHub sees your IP address and a generic app identifier, nothing
+else. The app only shows a link to the release page; it never downloads or installs
+anything itself. Turn it off in the installer, in settings.ini in the program folder
+("check=false"), or with --no-update-check. In the zip version it is off by default.

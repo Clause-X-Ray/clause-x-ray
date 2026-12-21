@@ -16,6 +16,13 @@ What it does not cover: other processes. The window is drawn by Microsoft Edge W
 which runs in its own processes; the page in it is limited to this server by the
 Content-Security-Policy (``app.server.CSP``), and the WebView2 runtime itself is a Windows
 component updated by Windows (see docs/app.md, "Offline").
+
+The one exception: :meth:`NetworkGuard.allow` lets the *current thread* reach *one named
+host* for the length of a ``with`` block. The desktop app's update check
+(``clause_xray.updates``) uses it for api.github.com. Scoped to the thread, not the process,
+so nothing else that happens to run at the same moment (the server classifying a document,
+a library in another thread) gets through; scoped to the name, so the thread can connect
+only to the addresses that name resolved to, not to anything else.
 """
 
 from __future__ import annotations
@@ -24,6 +31,8 @@ import ipaddress
 import logging
 import socket
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Self
 
@@ -61,12 +70,45 @@ class NetworkGuard:
     """
 
     blocked: list[str] = field(default_factory=list)
+    # Connections let through by allow(), as "host:port" like `blocked`; for the log and tests.
+    allowed: list[str] = field(default_factory=list)
     _saved: dict = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
+    # Per thread: the host names allow() opened, and the addresses they resolved to.
+    _local: threading.local = field(default_factory=threading.local)
 
     @property
     def installed(self) -> bool:
         return bool(self._saved)
+
+    @contextmanager
+    def allow(self, host: str) -> Iterator[None]:
+        """Within the block, the calling thread may resolve ``host`` and connect to the
+        addresses that lookup returned. Every other thread, and every other host, stays
+        blocked. Used for the desktop app's update check only."""
+        hosts: set[str] = getattr(self._local, "hosts", set())
+        ips: set[str] = getattr(self._local, "ips", set())
+        self._local.hosts, self._local.ips = hosts | {host.lower()}, set(ips)
+        try:
+            yield
+        finally:
+            self._local.hosts, self._local.ips = hosts, ips
+
+    def _allowed_name(self, host: object) -> bool:
+        if not isinstance(host, (str, bytes)):
+            return False
+        name = host.decode("ascii", "replace") if isinstance(host, bytes) else host
+        return name.lower().rstrip(".") in getattr(self._local, "hosts", ())
+
+    def _allowed_address(self, host: object, port: object) -> bool:
+        # HTTPS only: the exception is for one HTTPS request, not any service on that host.
+        return port == 443 and str(host) in getattr(self._local, "ips", ())
+
+    def _let_through(self, host: object, port: object) -> None:
+        where = f"{host}:{port}"
+        with self._lock:
+            self.allowed.append(where)
+        log.debug("Allowed an outgoing connection to %s (update check)", where)
 
     def _refuse(self, host: object, port: object) -> None:
         where = f"{host}:{port}"
@@ -96,13 +138,17 @@ class NetworkGuard:
 
         def connect(self, address):
             host, port = target(address)
-            if not is_loopback(host):
+            if guard._allowed_address(host, port):
+                guard._let_through(host, port)
+            elif not is_loopback(host):
                 guard._refuse(host, port)
             return saved["connect"](self, address)
 
         def connect_ex(self, address):
             host, port = target(address)
-            if not is_loopback(host):
+            if guard._allowed_address(host, port):
+                guard._let_through(host, port)
+            elif not is_loopback(host):
                 guard._refuse(host, port)
             return saved["connect_ex"](self, address)
 
@@ -113,6 +159,12 @@ class NetworkGuard:
             return saved["sendto"](self, data, *args)
 
         def getaddrinfo(host, port, *args, **kwargs):
+            if guard._allowed_name(host):
+                # Resolve, then remember the addresses: connect() lets this thread reach
+                # exactly these and nothing else.
+                infos = saved["getaddrinfo"](host, port, *args, **kwargs)
+                guard._local.ips = guard._local.ips | {str(info[4][0]) for info in infos}
+                return infos
             if not is_loopback(host):
                 guard._refuse(host, port)
             return saved["getaddrinfo"](host, port, *args, **kwargs)

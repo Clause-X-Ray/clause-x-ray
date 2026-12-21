@@ -7,6 +7,7 @@ the sample text.
 
 from __future__ import annotations
 
+import json
 import logging
 import tempfile
 
@@ -661,6 +662,29 @@ def test_health(client: TestClient):
     assert h["status"] == "ok"
     assert h["model"] == "fake-model"
     assert h["loaded"] is True
+    assert h["desktop"] is False  # serve / Docker: the page keeps "App herunterladen"
+
+
+def test_update_route_exists_in_the_desktop_app_only(fake: FakeClassifier, client: TestClient):
+    from clause_xray.updates import UpdateChecker
+
+    assert client.get("/api/update").status_code == 404  # serve / Docker never check
+
+    releases = [{"tag_name": "v9.0.0", "assets": [{"name": "clause-x-ray-9.0.0-windows-x64-setup.exe"}]}]
+    checker = UpdateChecker("0.1.0", fetch=lambda url: json.dumps(releases).encode())
+    checker.run()
+    desk = TestClient(server.create_app(fake, static_dir=None, desktop=True, updates=checker))
+    assert desk.get("/api/health").json()["desktop"] is True
+    assert desk.get("/api/health").json()["update_check"] is True
+    assert client.get("/api/health").json()["update_check"] is False
+    r = desk.get("/api/update")
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    assert r.json() == {
+        "status": "available",
+        "current": "0.1.0",
+        "latest": "9.0.0",
+        "url": "https://github.com/clause-x-ray/clause-x-ray/releases/tag/v9.0.0",
+    }
 
 
 def test_csp_header_allows_this_origin_only(client: TestClient):
