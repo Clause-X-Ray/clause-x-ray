@@ -6,6 +6,13 @@
 // needs the tables here. They must stay identical to the Python ones (a modelling decision
 // that changes together with the model); parity.test.ts compares them with the fixture
 // written from topics.py, and checkTables() refuses a model whose labels do not match.
+//
+// English names (TOPIC_TEXT_EN, GROUP_NAMES_EN, end of this file) live here too, not in
+// i18n/*.json: they belong to the same table and must cover exactly the same topics, which
+// a test checks. They are display texts only, used in every mode (the API sends German names);
+// the German tables above stay the reference.
+
+import type { ClassifyResult } from "../api";
 
 export interface TopicGroup {
   id: string;
@@ -103,4 +110,89 @@ export function checkTables(modelLabels: string[]): void {
         `grouped topics the model does not know: ${extra.join(", ") || "none"}`,
     );
   }
+}
+
+// ---- English display names ------------------------------------------------------------
+//
+// Used when the interface is English (i18n/index.ts). The model and the API keep working
+// with the topic ids and the German names above; withTopicNames() swaps in the English
+// names for display only.
+//
+// An empty string means "not translated yet": the German name is shown instead, the same
+// fallback rule as for the interface texts (CONTRIBUTING.md, "Translating"). The
+// descriptions are one line each, for the planned "Daten und Quellen" page
+// (docs/app-plan.md, step 10) and for tooltips; nothing shows them yet.
+
+export interface TopicText {
+  /** Short display name, like the German one in TOPIC_LABELS (e.g. "Place of jurisdiction"). */
+  name: string;
+  /** One sentence: what clauses with this topic are about. */
+  description: string;
+}
+
+const UNTRANSLATED: TopicText = { name: "", description: "" };
+
+export const TOPIC_TEXT_EN: Record<string, TopicText> = {
+  age: UNTRANSLATED,
+  applicability: UNTRANSLATED,
+  applicableLaw: UNTRANSLATED,
+  arbitration: UNTRANSLATED,
+  changes: UNTRANSLATED,
+  codeOfConduct: UNTRANSLATED,
+  conclusionOfContract: UNTRANSLATED,
+  contractLanguage: UNTRANSLATED,
+  delivery: UNTRANSLATED,
+  description: UNTRANSLATED,
+  disposal: UNTRANSLATED,
+  intellectualProperty: UNTRANSLATED,
+  liability: UNTRANSLATED,
+  payment: UNTRANSLATED,
+  personalData: UNTRANSLATED,
+  placeOfJurisdiction: UNTRANSLATED,
+  prices: UNTRANSLATED,
+  retentionOfTitle: UNTRANSLATED,
+  severability: UNTRANSLATED,
+  textStorage: UNTRANSLATED,
+  warranty: UNTRANSLATED,
+  withdrawal: UNTRANSLATED,
+};
+
+/** English names of the topic groups (GROUPS), by group id; empty = German name. */
+export const GROUP_NAMES_EN: Record<string, string> = {
+  withdrawal: "",
+  payment: "",
+  delivery: "",
+  warranty: "",
+  liability: "",
+  personalData: "",
+  contract: "",
+  law: "",
+  other: "",
+};
+
+/** Display name of a topic in `lang`; `german` is the fallback (from the API or TOPIC_LABELS). */
+export function topicName(topic: string, lang: string, german: string = TOPIC_LABELS[topic] ?? topic): string {
+  return (lang === "en" && TOPIC_TEXT_EN[topic]?.name) || german;
+}
+
+/** Display name of a topic group in `lang`; `german` is the fallback. */
+export function groupName(groupId: string, lang: string, german: string): string {
+  return (lang === "en" && GROUP_NAMES_EN[groupId]) || german;
+}
+
+/**
+ * The result with its topic and group names in `lang`, for display. Only the names change
+ * (groups[].name, topic_labels, missing_topics[].label); ids, counts and clauses stay as the
+ * model gave them. German returns the result unchanged.
+ */
+export function withTopicNames(result: ClassifyResult, lang: string): ClassifyResult {
+  if (lang !== "en") return result;
+  return {
+    ...result,
+    groups: result.groups.map((g) => ({ ...g, name: groupName(g.id, lang, g.name) })),
+    topic_labels: Object.fromEntries(
+      Object.entries(result.topic_labels).map(([t, german]) => [t, topicName(t, lang, german)]),
+    ),
+    missing_topics: result.missing_topics.map((m) => ({ ...m, label: topicName(m.topic, lang, m.label) })),
+  };
 }
