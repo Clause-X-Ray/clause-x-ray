@@ -12,7 +12,9 @@
 # SignPath Foundation signs only projects "already released in the form that should be
 # signed" (user decision 2026-12-21, reverses "signed only" of 2026-12-20). The draft is
 # published by hand on GitHub. Pre-releases are never offered by the app's update check
-# (src/clause_xray/updates.py), so the later signed release replaces it for everyone.
+# (src/clause_xray/updates.py); the first signed release must have a HIGHER version
+# (0.2.1 or later), or 0.2.0 installs are never told about it. Before re-running with
+# "publish" for the same version, delete the old draft (the action does not find drafts).
 # Signing stays disabled until the SignPath Foundation application is approved. Order once enabled:
 #   1. build the app folder, 2. sign the exes in it (SignPath), 3. zip + installer from the
 #   signed folder, 4. sign the installer (SignPath), 5. SHA-256 checksums of the final files,
@@ -211,7 +213,7 @@ jobs:
           ls -l dist
           test -f "dist/clause-x-ray-$v-windows-x64.zip"
           test -f "dist/clause-x-ray-$v-windows-x64-setup.exe"
-          cd dist && sha256sum -c SHA256SUMS.txt
+          cd dist && tr -d '\r' < SHA256SUMS.txt | sha256sum -c -
 
       - name: Draft pre-release v${{ needs.build.outputs.version }}
         uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0

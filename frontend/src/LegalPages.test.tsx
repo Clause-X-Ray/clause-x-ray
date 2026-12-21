@@ -55,6 +55,8 @@ describe("legal pages", () => {
     expect(text).toContain("Hugging Face");
     expect(text).toContain("Cache Storage");
     expect(text).toContain("keine Cookies");
+    // The desktop app's PRIVACY.txt points to this page for the update check.
+    expect(text).toContain("Suche nach Updates (Desktop-App)");
     expect(text).not.toContain("Sie nutzen Clause X-ray auf Ihrem eigenen Computer");
   });
 

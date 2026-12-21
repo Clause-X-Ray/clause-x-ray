@@ -48,7 +48,7 @@ afterEach(() => {
 });
 
 /** Render the App against a backend that answers /api/health and /api/update. */
-async function render(desktop: boolean | undefined, update: UpdateStatus | "error") {
+async function render(desktop: boolean | undefined, update: UpdateStatus | "error", updateCheck = desktop === true) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
@@ -56,7 +56,7 @@ async function render(desktop: boolean | undefined, update: UpdateStatus | "erro
       if (url === "/api/health") {
         return Response.json({
           status: "ok", model: "m", loaded: true, device: "cpu", version: "0.1.0", deployment: "local",
-          ...(desktop === undefined ? {} : { desktop }),
+          ...(desktop === undefined ? {} : { desktop, update_check: updateCheck }),
           limits: { max_characters: 200000, max_upload_bytes: 10485760 },
         });
       }
@@ -103,6 +103,15 @@ describe("desktop app header", () => {
     await render(true, update);
     expect(header().textContent).not.toContain("App herunterladen");
     expect(header().textContent).not.toContain("Update");
+  });
+});
+
+describe("desktop app with the update check off", () => {
+  it("asks nothing and shows neither link", async () => {
+    await render(true, status("available", RELEASE), false);
+    expect(header().textContent).not.toContain("App herunterladen");
+    expect(header().textContent).not.toContain("Update");
+    expect(requested).toEqual(["/api/health"]);
   });
 });
 

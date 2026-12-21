@@ -28,7 +28,7 @@ document does not look like shop AGB.
 |---|---|---|
 | In the browser: **[clause-xray.omartra.de](https://clause-xray.omartra.de)** | Stays in your browser. The model (about 110 MB) is downloaded once from Hugging Face when you click the download button, then kept in the browser | Available (v0.1.0) |
 | Run it locally (Docker or Python) | Stays on your computer | Available, see below |
-| Windows desktop app | Stays on your computer, works offline | Planned, released only once it is code-signed |
+| Windows desktop app | Stays on your computer. Optional update check (one request to GitHub per start, can be turned off in the installer) | v0.2.0: unsigned test pre-release on the [Releases](https://github.com/clause-x-ray/clause-x-ray/releases) page; signed releases follow ([code signing policy](docs/code-signing-policy.md)) |
 
 ## Run it locally
 
@@ -100,6 +100,10 @@ Plans: [docs/app-plan.md](docs/app-plan.md).
 Labelled data in any language and for any kind of document where labelling helps, model
 weights, code and bug reports are welcome. Requests for other document types need labelled
 data. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first.
+
+## Code signing policy
+
+Windows releases are to be signed with a free certificate from SignPath Foundation: [Code signing policy](docs/code-signing-policy.md).
 
 ## Licence
 

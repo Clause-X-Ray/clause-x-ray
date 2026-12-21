@@ -59,7 +59,7 @@ Fetch = Callable[[str], bytes]
 
 def parse_version(tag: object) -> tuple[int, int, int] | None:
     """``"v1.2.3"`` -> ``(1, 2, 3)``; None for anything else (pre-releases included)."""
-    m = VERSION.match(tag) if isinstance(tag, str) else None
+    m = VERSION.fullmatch(tag) if isinstance(tag, str) else None  # fullmatch: no trailing "\n"
     return (int(m[1]), int(m[2]), int(m[3])) if m else None
 
 
@@ -87,7 +87,7 @@ def newest_desktop_update(releases: object, current: str) -> Update | None:
         if version is None or version <= now:
             continue
         assets = rel.get("assets") if isinstance(rel.get("assets"), list) else []
-        if not any(isinstance(a, dict) and DESKTOP_ASSET.match(str(a.get("name", ""))) for a in assets):
+        if not any(isinstance(a, dict) and DESKTOP_ASSET.fullmatch(str(a.get("name", ""))) for a in assets):
             continue
         if best is None or version > best[0]:
             best = (version, rel["tag_name"])

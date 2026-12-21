@@ -319,7 +319,7 @@ def write_privacy_and_settings(app_dir: Path) -> None:
     The installer shows PRIVACY.txt and overwrites settings.ini from its own option.
     """
     shutil.copy2(PACKAGING / "PRIVACY.txt", app_dir / "PRIVACY.txt")
-    (app_dir / "settings.ini").write_text(
+    (app_dir / "settings.ini").write_text(  # ASCII: Windows' INI API keeps editing it as such
         "; Clause X-ray settings. See PRIVACY.txt.\n"
         "[updates]\n"
         "; true: ask GitHub once per start whether a newer version exists (no documents are sent).\n"
@@ -430,7 +430,9 @@ def stage_checksums() -> None:
     if not files:
         raise SystemExit(f"Nothing to checksum in {DIST}")
     lines = [f"{sha256(p)}  {p.name}" for p in files]
-    (DIST / "SHA256SUMS.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    # LF on purpose: write_text would write CRLF on Windows, and `sha256sum -c` on Linux (the
+    # release job, and users checking the download) reads the CR as part of the file name.
+    (DIST / "SHA256SUMS.txt").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     table = pd.DataFrame(
         {"Size (MB)": [human_mb(p.stat().st_size) for p in files], "SHA-256": [line.split()[0] for line in lines]},
         index=pd.Index([p.name for p in files], name="Release file"),

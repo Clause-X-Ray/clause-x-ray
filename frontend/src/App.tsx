@@ -153,13 +153,14 @@ export function App({ browser = IS_BROWSER_BUILD, model: givenModel }: Props = {
   // Desktop app only: one request; the server waits for its check, so no polling. A failed
   // request is the same as "no update": nothing is shown.
   const desktop = !browser && health?.desktop === true;
+  const updateCheck = desktop && health?.update_check === true;
   const [update, setUpdate] = useState<UpdateStatus | null>(null);
   useEffect(() => {
-    if (!desktop) return;
+    if (!updateCheck) return; // check off: the route does not exist
     fetchUpdate()
       .then(setUpdate)
       .catch(() => setUpdate(null));
-  }, [desktop]);
+  }, [updateCheck]);
   const updateUrl =
     update?.status === "available" && update.latest && update.url?.startsWith(RELEASE_PAGE_PREFIX)
       ? update.url
@@ -284,7 +285,7 @@ export function App({ browser = IS_BROWSER_BUILD, model: givenModel }: Props = {
         ) : page === "impressum" ? (
           <ImpressumPage onBack={() => open("app")} />
         ) : page === "privacy" ? (
-          <PrivacyPage onBack={() => open("app")} deployment={deployment} desktop={desktop} updateCheck={health?.update_check === true} />
+          <PrivacyPage onBack={() => open("app")} deployment={deployment} desktop={desktop} updateCheck={updateCheck} />
         ) : result ? (
           <ResultView result={result} deployment={deployment} onNew={() => setResult(null)} />
         ) : (

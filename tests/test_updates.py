@@ -149,6 +149,8 @@ def test_allow_opens_one_host_for_the_calling_thread_only(fake_net):
         with guard.allow("api.github.com"):
             assert try_reach("api.github.com", ADDR) == []
             assert try_reach("example.org", "192.0.2.8") == ["dns", "connect"]  # other hosts
+            with socket.socket() as s, pytest.raises(netguard.ExternalConnectionBlocked):
+                s.connect((ADDR, 80))  # HTTPS only
             other: list[list[str]] = []
             t = threading.Thread(target=lambda: other.append(try_reach("api.github.com", ADDR)))
             t.start()
@@ -208,6 +210,7 @@ PACKAGING = Path(__file__).parents[1] / "packaging" / "windows"
         ("[updates]\ncheck = true\n", True),
         ("[updates]\r\ncheck=TRUE\r\n", True),  # as Windows' INI API may write it
         ("[updates]\ncheck=false\n", False),
+        ("\ufeff[updates]\ncheck=true\n", True),  # Notepad's "UTF-8 with BOM"
         ("[updates]\n", False),  # key missing
         ("[updates]\ncheck=maybe\n", False),  # not a boolean
         ("no section at all\n", False),  # broken file
@@ -237,6 +240,11 @@ def test_zip_default_settings_turn_the_check_off(tmp_path, monkeypatch):
     except ImportError as e:  # build-only dependencies (group "build") missing
         pytest.skip(f"build script needs {e.name}")
     build.write_privacy_and_settings(tmp_path)
+    import configparser
+
+    cfg = configparser.ConfigParser()
+    cfg.read(tmp_path / "settings.ini", encoding="ascii")  # parses, and is plain ASCII
+    assert cfg.get("updates", "check") == "false"
     assert desktop.update_check_enabled(tmp_path / "settings.ini") is False
     assert (tmp_path / "PRIVACY.txt").read_bytes() == (PACKAGING / "PRIVACY.txt").read_bytes()
 
@@ -253,3 +261,18 @@ def test_installer_shows_the_privacy_text_and_offers_the_option():
     text = privacy.decode("utf-8-sig")
     for must in ("api.github.com", "IP-Adresse", "settings.ini", "--no-update-check", "ZIP-Version"):
         assert must in text
+
+
+def test_version_is_the_same_everywhere():
+    """The release workflow names the release after pyproject.toml, the build names the files
+    after clause_xray.__version__, the frontend shows package.json's: all must agree, and the
+    update check needs a plain version."""
+    import tomllib
+
+    from clause_xray import __version__
+
+    root = PACKAGING.parents[1]
+    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    frontend = json.loads((root / "frontend" / "package.json").read_text(encoding="utf-8"))["version"]
+    assert project == __version__ == frontend
+    assert parse_version(__version__) is not None

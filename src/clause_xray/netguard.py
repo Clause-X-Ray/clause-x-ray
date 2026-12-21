@@ -100,8 +100,9 @@ class NetworkGuard:
         name = host.decode("ascii", "replace") if isinstance(host, bytes) else host
         return name.lower().rstrip(".") in getattr(self._local, "hosts", ())
 
-    def _allowed_address(self, host: object) -> bool:
-        return str(host) in getattr(self._local, "ips", ())
+    def _allowed_address(self, host: object, port: object) -> bool:
+        # HTTPS only: the exception is for one HTTPS request, not any service on that host.
+        return port == 443 and str(host) in getattr(self._local, "ips", ())
 
     def _let_through(self, host: object, port: object) -> None:
         where = f"{host}:{port}"
@@ -137,7 +138,7 @@ class NetworkGuard:
 
         def connect(self, address):
             host, port = target(address)
-            if guard._allowed_address(host):
+            if guard._allowed_address(host, port):
                 guard._let_through(host, port)
             elif not is_loopback(host):
                 guard._refuse(host, port)
@@ -145,7 +146,7 @@ class NetworkGuard:
 
         def connect_ex(self, address):
             host, port = target(address)
-            if guard._allowed_address(host):
+            if guard._allowed_address(host, port):
                 guard._let_through(host, port)
             elif not is_loopback(host):
                 guard._refuse(host, port)

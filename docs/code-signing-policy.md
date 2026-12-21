@@ -2,7 +2,7 @@
 
 Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)
 
-> **Status (2026-12-21):** applying. The repository is public and v0.2.0 is out as an unsigned pre-release (built by the workflow below); the project applies to the SignPath Foundation programme for open-source projects. Signed releases follow after approval.
+> **Status (2026-12-21):** applying. The repository is public and v0.2.0 is released as an unsigned pre-release (built by the workflow below); the project applies to the SignPath Foundation programme for open-source projects. Signed releases follow after approval.
 
 This page follows the requirements of the SignPath Foundation for open-source projects ([signpath.org/terms](https://signpath.org/terms)).
 
@@ -15,7 +15,7 @@ Only release builds of the Windows desktop app, built from this repository:
 
 Nothing else is signed: no third-party programs, no development or test builds, no builds from forks or pull requests.
 
-Every signed file is built by the GitHub Actions workflow [`.github/workflows/release-windows.yml`](../.github/workflows/release-windows.yml) on GitHub-hosted runners, from a version tag of this repository. The workflow runs the tests, builds the app (PyInstaller), signs the exe through SignPath, builds the zip and the installer from the signed folder, signs the installer, and computes SHA-256 checksums of the final files. The checksums are published with each release (`SHA256SUMS.txt`).
+Every signed file is built by the GitHub Actions workflow [`.github/workflows/release-windows.yml`](../.github/workflows/release-windows.yml) on GitHub-hosted runners, from the `main` branch of this repository, started by hand; the release is tagged `v<version>`. The workflow runs the tests, builds the app (PyInstaller), signs the exe through SignPath, builds the zip and the installer from the signed folder, signs the installer, and computes SHA-256 checksums of the final files. The checksums are published with each release (`SHA256SUMS.txt`).
 
 The product name (`Clause X-ray`) and version in the file properties of every signed file are set by the build (`scripts/build_desktop.py`) and match the release version.
 

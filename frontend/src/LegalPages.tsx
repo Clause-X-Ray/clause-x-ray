@@ -6,8 +6,9 @@
 // top, because what is said about Vercel and the model download does not apply to them the
 // same way. Keep the text in line with what the code does (privacy.tsx, browser/modelStore.ts,
 // vercel.json); if a feature starts sending or storing data, this page must change with it.
-// The desktop app (desktop={true}) gets its own note on top and the section on its update
-// check (clause_xray/updates.py): the one request it makes, to GitHub.
+// The desktop app (desktop={true}) gets its own note on top. The section on its update check
+// (clause_xray/updates.py, the one request it makes, to GitHub) is shown there and on the web
+// version, whose address the desktop app's PRIVACY.txt gives as the full privacy policy.
 //
 // The operator data mirrors the Impressum on omartra.de. Whoever runs their own public copy
 // of this app must replace OPERATOR with their own details.
@@ -145,7 +146,8 @@ export function PrivacyPage({ onBack, deployment, desktop = false, updateCheck =
         </p>
       </Section>
 
-      {desktop && (
+      {/* Also on the web version's page: the desktop app's PRIVACY.txt points there. */}
+      {(desktop || deployment === "browser") && (
         <Section title="Suche nach Updates (Desktop-App)">
           <p>
             Wenn die Suche nach Updates eingeschaltet ist, fragt die Desktop-App bei jedem Start einmal bei GitHub (api.github.com) nach, ob es

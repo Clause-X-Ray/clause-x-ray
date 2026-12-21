@@ -152,7 +152,7 @@ def update_check_enabled(path: Path) -> bool:
 
     cfg = configparser.ConfigParser()
     try:
-        cfg.read(path, encoding="utf-8")
+        cfg.read(path, encoding="utf-8-sig")  # -sig: Notepad's "UTF-8 with BOM" too
         return cfg.getboolean("updates", "check", fallback=False)
     except (configparser.Error, ValueError, OSError, UnicodeDecodeError):
         log.warning("%s is unreadable: update check off", path)

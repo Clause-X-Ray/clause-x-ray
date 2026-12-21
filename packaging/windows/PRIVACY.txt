@@ -20,7 +20,8 @@ können Daten in die USA übermittelt werden; GitHub stützt dies auf das EU-US 
 Framework. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO.
 
 Ein- und ausschalten:
-- Installer: Auf der nächsten Seite können Sie "Automatisch nach Updates suchen" abwählen.
+- Installer: Auf der Seite "Zusätzliche Aufgaben auswählen" können Sie "Automatisch nach
+  Updates suchen" abwählen. Bei jedem Update per Installer gilt wieder diese Auswahl.
 - ZIP-Version: Die Suche ist aus. Zum Einschalten in der Datei settings.ini im
   Programmordner "check=false" in "check=true" ändern.
 - Jederzeit: settings.ini im Programmordner bearbeiten, oder die App mit der Option
