@@ -42,7 +42,7 @@ The app is built in steps. Each step is small enough to review on its own, and l
 
 ### What the user sees
 
-1. **Start screen.** One sentence on what the app does, a calm notice that only German shop AGB are supported, a drop zone for a file (`.txt`, `.pdf`) and a text area to paste the AGB instead. The privacy statement for the deployment mode (see step 5). Header: logo, version from `/api/health`, "So funktioniert es", "Stern geben" (GitHub link), "App herunterladen".
+1. **Start screen.** One sentence on what the app does, a calm notice that only German shop AGB are supported, a drop zone for a file (`.txt`, `.pdf`) and a text area to paste the AGB instead. The privacy statement for the deployment mode (see step 5). Header: logo, version from `/api/health`, "So funktioniert es", "Stern geben" (GitHub link), "App herunterladen", and the DE / EN language switch (step 11).
 2. **Result screen**, three parts (overview, the "Röntgenbild" document map, the document). Above them a warning if the text is probably not German (`language_warning`, the result is still shown).
    - **Left: overview.**
      - *Read first:* the topic groups that matter most to a customer (withdrawal, warranty, liability, payment and prices, delivery), each with its number of clauses and a link that scrolls to its first clause.
