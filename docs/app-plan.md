@@ -10,7 +10,7 @@ The app is built in steps. Each step is small enough to review on its own, and l
 | 2 | Other AGB types: services, subscriptions, platforms | new topics (topic judge, notebook 05; frozen-encoder head) | planned |
 | 3 | "Read carefully" highlights and personal notes | a validated risk signal (`void` in AGB-DE is weak) | planned |
 | 4 | Downloadable offline desktop app (Windows first, then Linux) | step 1, ONNX export, code signing | in progress (built, not released) |
-| 5 | Free public web version | step 1 (5a), ONNX export (5b) | planned |
+| 5 | Free public web version | step 1 (5a), ONNX export (5b) | released (5b: in the browser, clause-xray.omartra.de, v0.1.0) |
 | 6 | Demo embedded in the author's website (omartra.de) | 5a (option a), 5b (option b) | planned |
 | 7 | Small local AI assistant (LFM) in the desktop app | step 4 | planned |
 | 8 | Community contributions and a model switcher | contributed data or models | planned |
@@ -119,12 +119,12 @@ Built for Windows (2026-12-20); how to build and run, system requirements and th
 - **The download page** then points to the release files (`WINDOWS_RELEASE_URL` in `frontend/src/links.ts`).
 - **Linux** (AppImage) later: the same Python code runs there (pywebview uses GTK/WebKit), but it needs its own build and test machine.
 
-## Step 5: free public web version (planned)
+## Step 5: free public web version (released: 5b)
 
 A public link for the demo, at no cost. Two stages:
 
 - **5a, quick demo: the step 1 app on a free Hugging Face Space** (Docker, CPU). Needs a Dockerfile and the model uploaded; no code changes. Limits: the free Space sleeps when idle (slow first request after a pause), and uploaded text is processed on that server, so the page must say so instead of "stays on this computer".
-- **5b, final: everything in the browser, static hosting on Vercel (built, v0.1.0, not deployed yet).** The int8 ONNX model from step 4 (about 110 MB) is published on the Hugging Face Hub and loaded by the browser once, after a click, then kept in the browser. The text never leaves the browser, there is no server to sleep or pay for, and 5a can then be retired. What was built (setup and commands: `docs/deploy-vercel.md`):
+- **5b, final: everything in the browser, static hosting on Vercel (released, v0.1.0, at [clause-xray.omartra.de](https://clause-xray.omartra.de)).** The int8 ONNX model from step 4 (about 110 MB) is published on the Hugging Face Hub and loaded by the browser once, after a click, then kept in the browser. The text never leaves the browser, there is no server to sleep or pay for, and 5a can then be retired. What was built (setup and commands: `docs/deploy-vercel.md`):
   - **Build-time mode.** `VITE_CLAUSE_XRAY_DEPLOYMENT=browser` gives the browser build: no `/api/health` call, no backend, no consent dialog (nothing is sent). The version is read from `pyproject.toml` at build time. Server builds are unchanged and leave the browser runtime out of their bundle (`frontend/src/browser/runtime.server.ts`).
   - **Model download only on request.** Before the model is stored, the start screen shows a notice (size, loaded once from Hugging Face, which sees the IP address, then kept in the browser) and the button "Modell herunterladen (ca. 110 MB)"; upload and text field stay off until the model is ready. No request goes to Hugging Face before the click (tested with a fetch spy and a fake worker). A stored model is started from the cache without asking ("Modell geladen", with "Modell aus dem Browser entfernen"). Errors (offline, blocked, storage full, out of memory, corrupt download) have German messages and the same button retries.
   - **Inference.** onnxruntime-web (wasm, one thread) and `@huggingface/tokenizers` in a Web Worker. Chosen over transformers.js because its loader fetches and caches models on first use on its own terms, while here the download must wait for a click, report progress, be checked against `export.json` (SHA-256 of every file) and be removable; the inference loop is a line-by-line port of the Python `OnnxClassifier` (truncation at 512 with [CLS]/[SEP], stable length sort, batches of 16, pad id from the config, softmax). Model files live in Cache Storage (`clause-xray-model`).
@@ -218,7 +218,7 @@ After an analysis, all 22 topics in one list ("Themenübersicht"), so a reader s
 
 - **One row per topic**, in the group order of the overview (`app/topics.py`). A topic with clauses: a check mark, its name and its number of clauses, linked to its first clause (the same jump as "Read first"). A topic without clauses: a cross and "nicht gefunden" (English: "not found").
 - **Wording: "nicht gefunden" / "not found", never "fehlt" / "missing".** The model can miss a clause or file it under a neighbouring topic, so the app only knows what it did not find. "Fehlt" reads like a legal judgement that the AGB lack something; for a shop owner checking their own AGB that is exactly the wrong message. Same principle as the completeness list ("no clause about X found").
-- **Unsure clauses count as in the completeness check:** a topic counts as found with at least one clause at or above the unsure threshold. A topic with only unsure clauses shows "nur unsichere Zuordnung" with a link to the first one, not a check mark.
+- **Unsure clauses count as they do in the completeness check:** a topic counts as found with at least one clause at or above the unsure threshold. A topic with only unsure clauses shows "nur unsichere Zuordnung" with a link to the first one, not a check mark.
 - **Not a score.** Some topics, such as `codeOfConduct` or `disposal`, only apply to some shops; a cross there is no flaw. The overview shows what was found; which topics most shop AGB contain stays the job of the "Not found" completeness list (`EXPECTED_TOPICS`).
 - **No API change:** every clause already carries its topic, and the topic names come with each result (server modes) or from `frontend/src/core/topics.ts` (browser build). The counts per topic are computed in the frontend.
 - **Accessibility:** check mark and cross are not the only signal: each row says "gefunden, 3 Klauseln" or "nicht gefunden" in text, and the colours are not needed to read it.
@@ -256,14 +256,24 @@ The app in English as a second language, for readers who do not read German well
 **Setup (done):**
 - **i18next with react-i18next**, translations bundled in the app: `frontend/src/i18n/de.json` and `en.json`, set up in `frontend/src/i18n/index.ts`. No loader plugin and no request: the local app makes no outgoing requests, and the Vercel CSP allows none for this.
 - **German is the default and the fallback.** A key missing (or empty) in `en.json` shows the German text, so pages can move one at a time. The browser language is not used; English is chosen with the DE / EN switch in the header and remembered in `localStorage` (`clause-xray:language`).
-- **`<html lang>` follows the language** (screen reader voice, hyphenation, browser translation). German-only parts carry `lang="de"` when the interface is English.
+- **`<html lang>` follows the language** (screen reader voice, hyphenation, browser translation). Parts that are German in the English interface say so with `lang="de"`: the legal pages and their footer links for good, and the root of every page, panel and dialog that is not translated yet, until its translation removes it. The shared links inside such pages (back link, GitHub and contribute links) set their own `lang`.
 - **Typed keys:** `de.json` is the source of the key types, so `t()` with an unknown key fails `npm run typecheck`. `i18n.test.ts` checks that `en.json` has no key German lacks, keeps the placeholders, and is complete for the pages already translated.
 - **Topic names:** `TOPIC_TEXT_EN` (name and one-line description per topic) and `GROUP_NAMES_EN` in `frontend/src/core/topics.ts`, next to the German tables they belong to. Empty means German. The result view swaps the names by topic id (`withTopicNames`); the API keeps sending German names.
 - How to add a key or translate a page: CONTRIBUTING.md, "Translating".
 
-**Translated:** the shell (header, footer, skip link, tab titles, language switch, back link, GitHub and contribute links) and "Geplante Funktionen".
+**Translated:**
+- Shell: header, footer, skip link, tab titles, language switch, back link, GitHub and contribute links.
+- Planned features: "Geplante Funktionen" (`PlannedPage.tsx`).
 
-**Open (good first issues):** English topic and group names with descriptions; the start screen (`StartScreen.tsx`, `ModelPanel.tsx`, the error messages in `App.tsx`), the result view (`ResultView.tsx`), "So funktioniert es" (`HowItWorksPage.tsx`), the download page (`DownloadPage.tsx`), the consent dialog (`ConsentDialog.tsx`) and the privacy and disclaimer texts (`privacy.tsx`).
+**Open (one good first issue each):**
+- Topic names: English names and one-line descriptions of the topics and groups (`TOPIC_TEXT_EN`, `GROUP_NAMES_EN` in `core/topics.ts`).
+- Start screen: `StartScreen.tsx` and the two "unreachable" messages in `App.tsx`.
+- Model panel: `ModelPanel.tsx` (browser version).
+- Result view: `ResultView.tsx` and the number formatting in `api.ts`.
+- How it works: "So funktioniert es" (`HowItWorksPage.tsx`).
+- Download page: `DownloadPage.tsx`.
+- Consent dialog: `ConsentDialog.tsx` (hosted version).
+- Privacy texts: the privacy and disclaimer texts in `privacy.tsx`.
 
 **Not translated, on purpose:** Impressum and Datenschutzerklärung. They are legal texts under German law and only the German wording is checked; they show in German with `lang="de"` in both languages.
 

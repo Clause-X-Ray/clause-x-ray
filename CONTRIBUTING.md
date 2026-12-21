@@ -150,6 +150,10 @@ remembered in the browser.
 | English topic and group names, one-line topic descriptions | `TOPIC_TEXT_EN` and `GROUP_NAMES_EN` in `frontend/src/core/topics.ts` |
 | A page already translated, as an example | `frontend/src/PlannedPage.tsx` |
 
+Every page not translated yet carries `lang="de"` on its root element (a dialog: on its title
+and content), so screen readers read it as German inside the English interface. Remove it when
+the last German text of that page is gone.
+
 Topic names are the one exception to the JSON files: they sit next to the German topic tables
 in `topics.ts`, because they must cover exactly the model's topics (a test checks it).
 
@@ -168,13 +172,19 @@ until it is, English users see it in German.
 4. In the component: `const { t } = useTranslation();` (from `react-i18next`) and replace the
    text with `t("download.title")`. For values inside a text, use a placeholder,
    `"{{count}} Klauseln"` with `t("key", { count })`, and keep the same placeholders in both
-   files. For a text with a link or bold part inside, use
-   `<Trans i18nKey="key" components={{ link: <a href="..." /> }} />` with
+   files. Counts need plural keys: `"clauses_one": "{{count}} Klausel"` and
+   `"clauses_other": "{{count}} Klauseln"` (same keys in `en.json`), used as
+   `t("result.clauses", { count })`; i18next picks the form. For a text with a link or bold
+   part inside, use `<Trans i18nKey="key" components={{ link: <a href="..." /> }} />` with
    `"... <link>Datenschutzerklärung</link> ..."` in the JSON, so each language keeps its own
    word order (don't split a sentence into several keys).
 5. Add the section to the list of translated sections in `frontend/src/i18n/i18n.test.ts`
    ("the pages already moved are fully translated"), so it cannot fall back to German later
    without a failing test.
+6. Remove the `lang="de"` (and its comment) from the page's root element: the page now
+   follows the interface language.
+7. In [docs/app-plan.md](docs/app-plan.md), step 11, move the page's entry from "Open" to
+   "Translated".
 
 **Add a key** the same way: German first in `de.json`, English in `en.json`. `de.json` is the
 source of the key types, so `t()` with a key that German does not have fails the typecheck.
@@ -197,8 +207,8 @@ Check in both languages that long English texts still fit on a phone width, and 
   law and only the German wording is checked and binding. They show in German, marked
   `lang="de"`, in both languages.
 - **Messages from the backend and the browser core** (input errors, the language warning,
-  topic names sent by the API) stay German for now; the result view replaces topic and group
-  names by their id. See [docs/app-plan.md](docs/app-plan.md), step 11.
+  topic names sent by the API) stay German for now; the result view looks up English topic and
+  group names by id (`withTopicNames`). See [docs/app-plan.md](docs/app-plan.md), step 11.
 - The documents themselves: the model reads German AGB only, whatever the interface language.
 
 ## Licence of contributions
