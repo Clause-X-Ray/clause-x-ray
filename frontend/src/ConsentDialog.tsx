@@ -25,12 +25,16 @@ export function ConsentDialog({ opened, onAgree, onClose, onDownload }: Props) {
     <Modal
       opened={opened}
       onClose={onClose}
-      title="Bevor Sie ein Dokument durchleuchten"
+      // lang="de" on the title and the content: not translated yet, so in the English
+      // interface the dialog stays marked as German for screen readers and browsers
+      // (CONTRIBUTING.md, "Translating"). Remove it together with the last German text.
+      title={<span lang="de">Bevor Sie ein Dokument durchleuchten</span>}
       centered
       size="lg"
       withCloseButton={false}
       classNames={{ content: "cx-dialog", header: "cx-dialog-header", title: "cx-dialog-title" }}
     >
+      <div lang="de">
       <div className="cx-dialog-body" tabIndex={-1} data-autofocus>
         <p>
           <strong>Schneller und vollständig privat</strong> geht es auf Ihrem eigenen Computer:
@@ -62,6 +66,7 @@ export function ConsentDialog({ opened, onAgree, onClose, onDownload }: Props) {
           Lokal ausführen
         </Button>
       </Group>
+      </div>
     </Modal>
   );
 }

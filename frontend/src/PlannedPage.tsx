@@ -31,7 +31,8 @@ export const PLANNED: { id: PlanId; status: Status }[] = [
   { id: "dataSources", status: "planned" },
   { id: "readCarefully", status: "planned" },
   { id: "assistant", status: "planned" },
-  { id: "desktop", status: "planned" },
+  // Built, not released until it is code-signed (docs/app-plan.md, step 4).
+  { id: "desktop", status: "inProgress" },
 ];
 
 export function PlannedPage({ onBack }: { onBack: () => void }) {

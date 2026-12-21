@@ -104,6 +104,8 @@ describe("language switch", () => {
     const impressum = container.querySelector('a[href="#impressum"]')!;
     expect(impressum.textContent).toBe("Impressum");
     expect(impressum.getAttribute("lang")).toBe("de");
+    // Pages not translated yet stay marked as German inside the English page.
+    expect(container.querySelector(".cx-main .cx-narrow")?.getAttribute("lang")).toBe("de");
 
     await click(option("DE"));
     expect(document.documentElement.lang).toBe("de");
@@ -124,10 +126,20 @@ describe("language switch", () => {
   it("falls back to German for a key English does not have", () => {
     act(() => setLanguage("en"));
     // A key that exists only in German stands for a page not translated yet.
-    i18n.addResource("de", "translation", "test.onlyGerman", "Nur auf Deutsch");
-    expect(i18n.t("test.onlyGerman" as never)).toBe("Nur auf Deutsch");
-    // An empty English text counts as missing too.
-    i18n.addResource("en", "translation", "test.onlyGerman", "");
-    expect(i18n.t("test.onlyGerman" as never)).toBe("Nur auf Deutsch");
+    const key = "test.onlyGerman";
+    try {
+      i18n.addResource("de", "translation", key, "Nur auf Deutsch");
+      expect(i18n.t(key as never)).toBe("Nur auf Deutsch");
+      // An empty English text counts as missing too.
+      i18n.addResource("en", "translation", key, "");
+      expect(i18n.t(key as never)).toBe("Nur auf Deutsch");
+    } finally {
+      // The i18next instance is shared: leave no test keys behind.
+      for (const lng of ["de", "en"]) {
+        const bundle = i18n.getResourceBundle(lng, "translation") as { test?: unknown };
+        delete bundle.test;
+      }
+    }
+    expect(i18n.exists(key)).toBe(false);
   });
 });

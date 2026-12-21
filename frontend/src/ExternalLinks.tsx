@@ -2,6 +2,8 @@
 // GitHub star widget, no script from github.com or buttons.github.io and no live star
 // count: the app makes no third-party requests (CSP, privacy). The URLs live in links.ts.
 // Part of the shared shell (header, footer, several pages): texts from i18n/*.json, "shell".
+// Each link sets its own lang, because it also sits inside pages that are still German and
+// marked lang="de" (DownloadPage, HowItWorksPage) while the interface is English.
 import { useTranslation } from "react-i18next";
 
 import { CONTRIBUTING_URL, GITHUB_URL } from "./links";
@@ -18,10 +20,11 @@ function GitHubMark({ size = 16 }: { size?: number }) {
 /** Link to the repository. ``compact``: short visible text for the header; the accessible
  * name still starts with the visible words (WCAG 2.5.3, label in name), in both languages. */
 export function GitHubStarLink({ compact = false }: { compact?: boolean }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   return (
     <a
       className="cx-button"
+      lang={i18n.resolvedLanguage}
       href={GITHUB_URL}
       target="_blank"
       rel="noopener noreferrer"
@@ -38,10 +41,11 @@ export function GitHubStarLink({ compact = false }: { compact?: boolean }) {
 /** Link to the contributing guide, same style as the star link; ``compact`` renders it as a
  * text link (slim sticky footer). */
 export function ContributeLink({ compact = false }: { compact?: boolean }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   return (
     <a
       className={compact ? "cx-link" : "cx-button"}
+      lang={i18n.resolvedLanguage}
       href={CONTRIBUTING_URL}
       target="_blank"
       rel="noopener noreferrer"

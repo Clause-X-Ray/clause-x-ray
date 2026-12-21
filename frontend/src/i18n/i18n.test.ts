@@ -4,6 +4,7 @@
 // the running app is tested in LanguageSwitch.test.tsx.
 import { describe, expect, it } from "vitest";
 
+import { DISCLAIMER_SHORT } from "../privacy";
 import de from "./de.json";
 import en from "./en.json";
 
@@ -50,5 +51,11 @@ describe("translation files", () => {
       (k) => done.some((p) => k.startsWith(p)) && !enKeys.get(k),
     );
     expect(missing).toEqual([]);
+  });
+
+  it("the footer's short disclaimer equals DISCLAIMER_SHORT in privacy.tsx", () => {
+    // Two copies of one text until privacy.tsx moves to the translation files (then the
+    // constant goes and this test with it).
+    expect(de.shell.disclaimerShort).toBe(DISCLAIMER_SHORT);
   });
 });

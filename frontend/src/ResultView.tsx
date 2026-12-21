@@ -88,8 +88,12 @@ export function ResultView({ result: apiResult, deployment, onNew }: Props) {
     ...(where ? [where] : []),
   ].join(" · ");
 
+  // lang="de": not translated yet, so in the English interface this view stays marked as
+  // German for screen readers and browsers (CONTRIBUTING.md, "Translating"). Remove it
+  // together with the last German text. Until then, English topic names (core/topics.ts)
+  // shown here are inside this German region: a known, temporary mismatch.
   return (
-    <div className="cx-result">
+    <div className="cx-result" lang="de">
       {/* One h1 for the view, for screen readers and as the focus target after the upload;
           the mockup shows no visible page title here, the document is the content. */}
       <h1 id="page-title" tabIndex={-1} className="cx-sr-only">
