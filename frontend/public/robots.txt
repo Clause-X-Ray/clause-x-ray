@@ -1,0 +1,5 @@
+# Clause X-ray web version: everything may be indexed.
+User-agent: *
+Allow: /
+
+Sitemap: https://clause-xray.omartra.de/sitemap.xml

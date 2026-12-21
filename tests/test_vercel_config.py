@@ -72,3 +72,18 @@ def test_security_headers():
     assert h["Referrer-Policy"] == "no-referrer"  # the model request carries no page URL
     assert "max-age=" in h["Strict-Transport-Security"]
     assert "immutable" in _headers("/assets/(.*)")["Cache-Control"]
+
+
+def test_search_engine_files_and_meta_tags():
+    """robots.txt and sitemap.xml point to the web version; the page describes itself."""
+    public = REPO_ROOT / "frontend" / "public"
+    robots = (public / "robots.txt").read_text(encoding="utf-8")
+    assert "Allow: /" in robots and "Sitemap: https://clause-xray.omartra.de/sitemap.xml" in robots
+    assert "<loc>https://clause-xray.omartra.de/</loc>" in (public / "sitemap.xml").read_text(encoding="utf-8")
+    index = (REPO_ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+    assert '<meta name="description"' in index and 'rel="canonical"' in index
+    # Same start-page title in the HTML and in the app (App.tsx replaces it at run time).
+    title = re.search(r"<title>(.*)</title>", index)[1]
+    de = json.loads((REPO_ROOT / "frontend" / "src" / "i18n" / "de.json").read_text(encoding="utf-8"))
+    assert de["pageTitle"]["app"] == title
+    assert "Clause X-ray" in title

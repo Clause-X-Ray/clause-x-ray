@@ -67,7 +67,8 @@ const PAGE_HASH: Record<Page, string> = {
 const LEGAL_TITLE = { impressum: "Impressum", privacy: "Datenschutzerklärung" } as const;
 function usePageTitle(page: Page): string {
   const { t } = useTranslation();
-  if (page === "app") return "Clause X-ray";
+  // The start page says what the app does: this is what search results and tabs show.
+  if (page === "app") return t("pageTitle.app");
   const name = page === "impressum" || page === "privacy" ? LEGAL_TITLE[page] : t(`pageTitle.${page}`);
   return `${name} · Clause X-ray`;
 }
