@@ -6,6 +6,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import "./i18n"; // the shared back link reads its text from the translations
 import { ImpressumPage, OPERATOR, PrivacyPage } from "./LegalPages";
 import type { Deployment } from "./privacy";
 

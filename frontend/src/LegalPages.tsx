@@ -12,6 +12,12 @@
 //
 // The operator data mirrors the Impressum on omartra.de. Whoever runs their own public copy
 // of this app must replace OPERATOR with their own details.
+//
+// German only, also in the English interface, on purpose: these are legal texts under German
+// law, and only the German wording is checked and binding; an unchecked translation could
+// say something different. So they are not in i18n/*.json, and lang="de" on the page tells
+// screen readers and browsers the text is German when the rest of the app is English. Only
+// the shared back link above the title follows the interface language.
 import { Title } from "@mantine/core";
 import type { ReactNode } from "react";
 
@@ -69,7 +75,7 @@ function Header({ title, onBack }: { title: string; onBack: () => void }) {
 
 export function ImpressumPage({ onBack }: { onBack: () => void }) {
   return (
-    <div className="cx-narrow">
+    <div className="cx-narrow" lang="de">
       <Header title="Impressum" onBack={onBack} />
       <Section title="Angaben gemäß § 5 DDG">
         <p>
@@ -112,7 +118,7 @@ interface PrivacyProps {
 
 export function PrivacyPage({ onBack, deployment, desktop = false, updateCheck = false }: PrivacyProps) {
   return (
-    <div className="cx-narrow">
+    <div className="cx-narrow" lang="de">
       <Header title="Datenschutzerklärung" onBack={onBack} />
 
       {desktop && (

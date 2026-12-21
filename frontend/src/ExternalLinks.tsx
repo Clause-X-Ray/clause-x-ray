@@ -1,6 +1,9 @@
 // Plain outgoing links: "Auf GitHub einen Stern geben" and "Mitwirken". Deliberately no
 // GitHub star widget, no script from github.com or buttons.github.io and no live star
 // count: the app makes no third-party requests (CSP, privacy). The URLs live in links.ts.
+// Part of the shared shell (header, footer, several pages): texts from i18n/*.json, "shell".
+import { useTranslation } from "react-i18next";
+
 import { CONTRIBUTING_URL, GITHUB_URL } from "./links";
 
 /** The GitHub mark (Octocat silhouette), single path, in currentColor. */
@@ -12,22 +15,21 @@ function GitHubMark({ size = 16 }: { size?: number }) {
   );
 }
 
-const NEW_TAB = " (öffnet in neuem Tab)";
-
 /** Link to the repository. ``compact``: short visible text for the header; the accessible
- * name still starts with the visible words (WCAG 2.5.3, label in name). */
+ * name still starts with the visible words (WCAG 2.5.3, label in name), in both languages. */
 export function GitHubStarLink({ compact = false }: { compact?: boolean }) {
+  const { t } = useTranslation();
   return (
     <a
       className="cx-button"
       href={GITHUB_URL}
       target="_blank"
       rel="noopener noreferrer"
-      aria-label={(compact ? "Stern geben auf GitHub" : "Auf GitHub einen Stern geben") + NEW_TAB}
+      aria-label={(compact ? t("shell.starShortName") : t("shell.star")) + t("shell.opensInNewTab")}
     >
       <GitHubMark />
       <span className={compact ? "cx-btn-label" : undefined}>
-        {compact ? "Stern geben" : "Auf GitHub einen Stern geben"}
+        {compact ? t("shell.starShort") : t("shell.star")}
       </span>
     </a>
   );
@@ -36,16 +38,17 @@ export function GitHubStarLink({ compact = false }: { compact?: boolean }) {
 /** Link to the contributing guide, same style as the star link; ``compact`` renders it as a
  * text link (slim sticky footer). */
 export function ContributeLink({ compact = false }: { compact?: boolean }) {
+  const { t } = useTranslation();
   return (
     <a
       className={compact ? "cx-link" : "cx-button"}
       href={CONTRIBUTING_URL}
       target="_blank"
       rel="noopener noreferrer"
-      aria-label={"Mitwirken" + NEW_TAB}
+      aria-label={t("shell.contribute") + t("shell.opensInNewTab")}
     >
       <GitHubMark />
-      Mitwirken
+      {t("shell.contribute")}
     </a>
   );
 }
