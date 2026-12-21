@@ -18,7 +18,7 @@ interface is in progress (switch DE / EN in the header).
 
 <p align="center">
   <img src="docs/images/result-view.png" width="800"
-       alt="Result view of Clause X-ray: on the left the topics with clause counts (Widerruf 18, Zahlung und Preise 17, Lieferung 7 and more), in the middle a coloured map of the document, on the right the clauses with their topic labels">
+       alt="Result view of Clause X-ray with the topic Widerruf selected: on the left the topics with clause counts (Widerruf 18, Zahlung und Preise 17, Lieferung 7 and more), in the middle a map of the document with the 18 withdrawal clauses highlighted, on the right those clauses with their topic label">
   <br>
   <sub>Example: an anonymised contract from <a href="https://github.com/DaBr01/AGB-DE">AGB-DE</a>
   (Braun &amp; Matthes, 2024, CC BY-SA 4.0) from the test set, which the model never saw in training.
