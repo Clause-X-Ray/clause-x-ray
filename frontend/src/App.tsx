@@ -6,13 +6,26 @@
 // /api/health is read once here: it gives the version (header and footer; never hard-coded
 // in the frontend), the upload limit and the deployment mode (privacy.tsx).
 //
+// In the desktop app (health.desktop) the header has no "App herunterladen": the user has
+// the app. Instead it asks /api/update once, and only if GitHub has a newer desktop release
+// it shows "Update auf vX", a link that opens the release page in the user's browser. The
+// app itself never downloads or installs an update.
+//
 // The browser build (VITE_CLAUSE_XRAY_DEPLOYMENT=browser, docs/app-plan.md step 5b) has no
 // backend: no /api/health call, the version comes from pyproject.toml at build time, the
 // limits from core/analyse.ts, and documents go to the in-browser model (browser/), which
 // the user downloads once with the button in ModelPanel. No consent dialog: nothing is sent.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { classifyFile, classifyText, fetchHealth, type ClassifyResult, type Health } from "./api";
+import {
+  classifyFile,
+  classifyText,
+  fetchHealth,
+  fetchUpdate,
+  type ClassifyResult,
+  type Health,
+  type UpdateStatus,
+} from "./api";
 import { classifyFileInBrowser, classifyTextInBrowser } from "./browser/classify";
 import { browserModel, type BrowserModel } from "./browser/client";
 import { IS_BROWSER_BUILD } from "./browser/config";
@@ -26,7 +39,7 @@ import { ContributeLink, GitHubStarLink } from "./ExternalLinks";
 import { HowItWorksPage } from "./HowItWorksPage";
 import { ImpressumPage, PrivacyPage } from "./LegalPages";
 import { DownloadIcon, HelpIcon, LogoMark } from "./icons";
-import { WEBSITE_LABEL, WEBSITE_URL } from "./links";
+import { RELEASE_PAGE_PREFIX, WEBSITE_LABEL, WEBSITE_URL } from "./links";
 import { PlannedPage } from "./PlannedPage";
 import { deploymentOf, DISCLAIMER_SHORT } from "./privacy";
 import { ResultView } from "./ResultView";
@@ -137,6 +150,21 @@ export function App({ browser = IS_BROWSER_BUILD, model: givenModel }: Props = {
       .catch(() => setHealthFailed(true));
   }, [browser]);
 
+  // Desktop app only: one request; the server waits for its check, so no polling. A failed
+  // request is the same as "no update": nothing is shown.
+  const desktop = !browser && health?.desktop === true;
+  const [update, setUpdate] = useState<UpdateStatus | null>(null);
+  useEffect(() => {
+    if (!desktop) return;
+    fetchUpdate()
+      .then(setUpdate)
+      .catch(() => setUpdate(null));
+  }, [desktop]);
+  const updateUrl =
+    update?.status === "available" && update.latest && update.url?.startsWith(RELEASE_PAGE_PREFIX)
+      ? update.url
+      : null;
+
   // After a view change, move focus to the new view's heading (id "page-title"), so
   // keyboard and screen reader users start at the top of what they asked for, and set the
   // tab title. Not on the first render: a fresh page load keeps the browser's focus.
@@ -219,14 +247,24 @@ export function App({ browser = IS_BROWSER_BUILD, model: givenModel }: Props = {
               <span className="cx-btn-label">So funktioniert es</span>
             </a>
             <GitHubStarLink compact />
-            <a
-              className="cx-button"
-              href={PAGE_HASH.download}
-              aria-current={page === "download" ? "page" : undefined}
-            >
-              <DownloadIcon />
-              <span className="cx-btn-label">App herunterladen</span>
-            </a>
+            {desktop ? (
+              updateUrl && (
+                <a className="cx-button cx-button-update" href={updateUrl} target="_blank" rel="noopener noreferrer">
+                  <DownloadIcon />
+                  <span className="cx-btn-label">Update auf v{update?.latest}</span>
+                  <span className="cx-sr-only"> (öffnet die Download-Seite im Browser)</span>
+                </a>
+              )
+            ) : (
+              <a
+                className="cx-button"
+                href={PAGE_HASH.download}
+                aria-current={page === "download" ? "page" : undefined}
+              >
+                <DownloadIcon />
+                <span className="cx-btn-label">App herunterladen</span>
+              </a>
+            )}
           </nav>
         </div>
       </header>
@@ -246,7 +284,7 @@ export function App({ browser = IS_BROWSER_BUILD, model: givenModel }: Props = {
         ) : page === "impressum" ? (
           <ImpressumPage onBack={() => open("app")} />
         ) : page === "privacy" ? (
-          <PrivacyPage onBack={() => open("app")} deployment={deployment} />
+          <PrivacyPage onBack={() => open("app")} deployment={deployment} desktop={desktop} updateCheck={health?.update_check === true} />
         ) : result ? (
           <ResultView result={result} deployment={deployment} onNew={() => setResult(null)} />
         ) : (

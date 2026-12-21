@@ -1,4 +1,4 @@
-"""The desktop app: the local server and the UI in a native window, fully offline.
+"""The desktop app: the local server and the UI in a native window, offline but for one update check.
 
 Where this fits: step 4 of docs/app-plan.md. ``scripts/build_desktop.py`` packages this
 module with PyInstaller (entry script ``packaging/windows/desktop_entry.py``) into a folder
@@ -17,6 +17,15 @@ How it works:
    app from ``clause_xray.app.server`` starts with uvicorn on 127.0.0.1 and a random free
    port, in this process, and the window switches to it.
 4. Closing the window stops the server; the process exits.
+
+The update check (``clause_xray.updates``) starts with step 3 in its own thread: one request
+to api.github.com, let through the guard for that thread and host only. The header shows
+"Update auf vX" if GitHub has a newer desktop release; otherwise nothing changes. Documents
+are never part of it. It runs only if the user asked for it: ``settings.ini`` next to the
+exe says ``check=true`` (the installer writes it from its "Automatisch nach Updates
+suchen" option; the zip ships ``check=false``). A missing or unreadable file means off.
+``--no-update-check`` / ``--update-check`` override the file; ``--self-test`` never runs it
+(it must stay at "external connection attempts: 0").
 
 The deployment mode is always "local" (the document never leaves this computer), whatever
 the environment says. If WebView2 is missing, the app opens the same local page in the
@@ -44,12 +53,14 @@ import traceback
 from pathlib import Path
 
 from clause_xray.netguard import NetworkGuard
+from clause_xray.updates import UpdateChecker, github_fetch
 
 # Timer for "ready after X s": starts when this module is imported, i.e. right after the
 # interpreter (and, in the packaged app, the bootloader) started.
 T0 = time.perf_counter()
 
 APP_NAME = "Clause X-ray"
+SETTINGS_NAME = "settings.ini"
 log = logging.getLogger("clause_xray.desktop")
 # The guard of the running app (set by main); tests uninstall it afterwards.
 GUARD: NetworkGuard | None = None
@@ -123,6 +134,29 @@ def app_data_dir() -> Path:
     root = Path(base) / APP_NAME if base else Path.home() / ".clause-x-ray"
     root.mkdir(parents=True, exist_ok=True)
     return root
+
+
+def settings_file() -> Path:
+    """``settings.ini`` next to ``Clause X-ray.exe`` (from source: next to the Python exe,
+    where there is none, so the check stays off unless ``--update-check`` is given)."""
+    return Path(sys.executable).parent / SETTINGS_NAME
+
+
+def update_check_enabled(path: Path) -> bool:
+    """``[updates] check`` from ``path``; False if the file or the key is missing or broken.
+
+    Off unless asked for: SignPath Foundation's terms (and the privacy promise) allow a
+    request to a host the user did not choose only when the user turned it on.
+    """
+    import configparser
+
+    cfg = configparser.ConfigParser()
+    try:
+        cfg.read(path, encoding="utf-8")
+        return cfg.getboolean("updates", "check", fallback=False)
+    except (configparser.Error, ValueError, OSError, UnicodeDecodeError):
+        log.warning("%s is unreadable: update check off", path)
+        return False
 
 
 def default_model_dir() -> Path | None:
@@ -224,8 +258,8 @@ class LocalServer:
         log.info("Local server stopped")
 
 
-def build_app(model_dir: Path, frontend_dir: Path | None):
-    """Load the ONNX model and build the FastAPI app (deployment "local")."""
+def build_app(model_dir: Path, frontend_dir: Path | None, updates: UpdateChecker | None = None):
+    """Load the ONNX model and build the FastAPI app (deployment "local", desktop)."""
     from clause_xray.app import classifier as app_classifier
     from clause_xray.app import server
     from clause_xray.log import step
@@ -236,7 +270,7 @@ def build_app(model_dir: Path, frontend_dir: Path | None):
     log.info("Model %s, %d topics", clf.name, len(clf.labels))
     if frontend_dir is None or not (Path(frontend_dir) / "index.html").is_file():
         log.warning("No built frontend in %s: API only", frontend_dir)
-    return server.create_app(clf, static_dir=frontend_dir, deployment="local")
+    return server.create_app(clf, static_dir=frontend_dir, deployment="local", desktop=True, updates=updates)
 
 
 def _no_proxy_opener():
@@ -340,7 +374,7 @@ def run_in_browser(app, log_dir: Path) -> int:
     return 0
 
 
-def run_window(model_dir: Path, frontend_dir: Path, log_dir: Path) -> int:
+def run_window(model_dir: Path, frontend_dir: Path, log_dir: Path, updates: UpdateChecker | None = None) -> int:
     import webview
 
     from clause_xray import __version__
@@ -364,7 +398,7 @@ def run_window(model_dir: Path, frontend_dir: Path, log_dir: Path) -> int:
         # importing FastAPI and onnxruntime and loading the model overlap with that instead
         # of following it.
         try:
-            state["server"] = LocalServer(build_app(model_dir, frontend_dir)).start()
+            state["server"] = LocalServer(build_app(model_dir, frontend_dir, updates)).start()
         except Exception as e:  # noqa: BLE001 - reported in the window by boot()
             state["error"] = e
 
@@ -409,6 +443,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--frontend-dir", type=Path, default=None, help="built frontend (frontend/dist)")
     p.add_argument("--self-test", action="store_true", help="classify a sample without a window, then exit")
     p.add_argument("--browser", action="store_true", help="open in the default browser instead of a window")
+    checks = p.add_mutually_exclusive_group()
+    checks.add_argument(
+        "--no-update-check", action="store_true", help="do not ask GitHub for a newer version (fully offline)"
+    )
+    checks.add_argument(
+        "--update-check", action="store_true", help="ask GitHub for a newer version even if settings.ini says no"
+    )
     p.add_argument("-v", "--verbose", action="store_true", help="DEBUG details in the log")
     args = p.parse_args(argv)
 
@@ -437,14 +478,23 @@ def main(argv: list[str] | None = None) -> int:
         log.info("Total self-test time %.1fs", time.perf_counter() - T0)
         return 0 if ok else 1
 
+    # Started before the model loads, so the answer is usually there when the page asks.
+    updates = None
+    if args.no_update_check:
+        log.info("Update check off (--no-update-check)")
+    elif args.update_check or update_check_enabled(settings_file()):
+        updates = UpdateChecker(__version__, github_fetch(guard)).start()
+    else:
+        log.info("Update check off (%s)", SETTINGS_NAME)
+
     if args.browser:
-        return run_in_browser(build_app(model_dir, frontend_dir), log_dir)
+        return run_in_browser(build_app(model_dir, frontend_dir, updates), log_dir)
     version = webview2_version()
     if sys.platform == "win32" and version is None:
         log.warning("Microsoft Edge WebView2 Runtime not found: opening the default browser instead")
-        return run_in_browser(build_app(model_dir, frontend_dir), log_dir)
+        return run_in_browser(build_app(model_dir, frontend_dir, updates), log_dir)
     log.info("WebView2 runtime %s", version)
-    return run_window(model_dir, frontend_dir, log_dir)
+    return run_window(model_dir, frontend_dir, log_dir, updates)
 
 
 if __name__ == "__main__":

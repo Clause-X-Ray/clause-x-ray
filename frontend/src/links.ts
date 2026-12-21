@@ -15,3 +15,7 @@ export const AGB_DE_URL = "https://github.com/DaBr01/AGB-DE";
 // first signed release exists; then the download page can link to it. Set it to the asset URL
 // of that release (.../releases/download/v<version>/clause-x-ray-<version>-windows-x64.zip).
 export const WINDOWS_RELEASE_URL: string | null = null;
+// Where the desktop app's "Update" link may point: a release page of this repository. The
+// backend builds the link from the release tag; the header checks the prefix again before
+// it shows the link, so an unexpected value never becomes a clickable link.
+export const RELEASE_PAGE_PREFIX = `${GITHUB_URL}/releases/tag/`;

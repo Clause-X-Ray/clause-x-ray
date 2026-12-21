@@ -61,5 +61,21 @@ describe("legal pages", () => {
   it("the local build says that it sends nothing", () => {
     const text = render(<PrivacyPage onBack={() => {}} deployment="local" />);
     expect(text).toContain("Diese Version sendet keine Daten");
+    expect(text).not.toContain("Suche nach Updates");
+  });
+
+  it("the desktop app names its update check instead of claiming it sends nothing", () => {
+    const text = render(<PrivacyPage onBack={() => {}} deployment="local" desktop updateCheck />);
+    expect(text).not.toContain("Diese Version sendet keine Daten");
+    expect(text).toContain("Die App sendet nur eine Anfrage");
+    expect(text).toContain("Suche nach Updates (Desktop-App)");
+    expect(text).toContain("api.github.com");
+    expect(text).toContain("settings.ini");
+  });
+
+  it("the desktop app with the check off says it sends nothing", () => {
+    const text = render(<PrivacyPage onBack={() => {}} deployment="local" desktop />);
+    expect(text).toContain("Die Suche nach Updates ist ausgeschaltet, die App sendet keine Daten");
+    expect(text).not.toContain("Die App sendet nur eine Anfrage");
   });
 });

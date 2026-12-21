@@ -8,6 +8,9 @@ the server share all code except the model.
 The API only reads the request and returns JSON. It makes no outgoing requests, and every
 response carries a Content-Security-Policy that lets the browser load resources from this
 server only, so the "nothing leaves this computer" promise is enforced, not just intended.
+The one exception lives outside this module: the desktop app's update check
+(``clause_xray.updates``) asks GitHub for the newest release; this app only passes its
+result on through ``GET /api/update``, which exists in the desktop app only.
 """
 
 from __future__ import annotations
@@ -40,6 +43,7 @@ from clause_xray.app.analyse import (
 )
 from clause_xray.app.classifier import Classifier
 from clause_xray.data import REPO_ROOT
+from clause_xray.updates import UpdateChecker
 
 log = logging.getLogger(__name__)
 
@@ -203,6 +207,8 @@ def create_app(
     classifier: Classifier,
     static_dir: Path | None = FRONTEND_DIST,
     deployment: str | None = None,
+    desktop: bool = False,
+    updates: UpdateChecker | None = None,
 ) -> FastAPI:
     """Build the app around an already loaded ``classifier``.
 
@@ -211,6 +217,9 @@ def create_app(
     ``deployment``: "local" or "hosted" (see :func:`resolve_deployment`; None reads the
     environment). Raises ``ValueError`` for an unknown deployment mode, or if the topic
     tables do not match the classifier's labels.
+    ``desktop``: True in the desktop app; the page then hides "App herunterladen" (the user
+    already has the app). ``updates``: the desktop app's update check; with it,
+    ``GET /api/update`` reports its result, without it that route does not exist.
     """
     deployment = resolve_deployment(deployment)
     headers = security_headers_for(deployment)
@@ -278,8 +287,19 @@ def create_app(
             "device": classifier.device,
             "version": __version__,
             "deployment": deployment,
+            "desktop": desktop,
+            # Desktop app only: whether it asks GitHub for updates (the privacy page says so).
+            "update_check": updates is not None,
             "limits": {"max_characters": MAX_TEXT_CHARS, "max_upload_bytes": MAX_UPLOAD_BYTES},
         }
+
+    if updates is not None:
+
+        @app.get("/api/update")
+        def update() -> dict[str, Any]:
+            """The update check's result. Waits up to 15 s for a check still running, so the
+            page asks once; a sync route, so the wait blocks a worker thread, not the loop."""
+            return updates.status(wait_s=15.0)
 
     @app.post("/api/classify")
     async def classify(request: Request) -> dict[str, Any]:

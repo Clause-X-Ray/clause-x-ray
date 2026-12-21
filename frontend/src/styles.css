@@ -98,6 +98,11 @@ body {
   outline: 2px solid var(--cx-primary);
   outline-offset: 2px;
 }
+/* Desktop app: "Update auf vX", shown only when there is one, so it may stand out. */
+.cx-button-update {
+  border-color: var(--cx-primary);
+  color: var(--cx-primary);
+}
 
 /* Hidden visually, read by screen readers. */
 .cx-sr-only {
