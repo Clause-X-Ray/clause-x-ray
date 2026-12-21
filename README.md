@@ -16,6 +16,15 @@ data, place of jurisdiction and more. The result is a map of the document. You c
 covers and jump straight to the parts that matter to you. The app is in German; an English
 interface is in progress (switch DE / EN in the header).
 
+<p align="center">
+  <img src="docs/images/result-view.png" width="800"
+       alt="Result view of Clause X-ray: on the left the topics with clause counts (Widerruf 18, Zahlung und Preise 17, Lieferung 7 and more), in the middle a coloured map of the document, on the right the clauses with their topic labels">
+  <br>
+  <sub>Example: an anonymised contract from <a href="https://github.com/DaBr01/AGB-DE">AGB-DE</a>
+  (Braun &amp; Matthes, 2024, CC BY-SA 4.0) from the test set, which the model never saw in training.
+  Processed in the browser version.</sub>
+</p>
+
 **Not legal advice.** The topics come from a machine-learning model and can be wrong. Read the
 clauses yourself; the app only helps you find them.
 
