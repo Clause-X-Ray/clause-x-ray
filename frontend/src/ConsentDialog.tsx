@@ -25,43 +25,48 @@ export function ConsentDialog({ opened, onAgree, onClose, onDownload }: Props) {
     <Modal
       opened={opened}
       onClose={onClose}
-      title="Bevor Sie ein Dokument durchleuchten"
+      // lang="de" on the title and the content: not translated yet, so in the English
+      // interface the dialog stays marked as German for screen readers and browsers
+      // (CONTRIBUTING.md, "Translating"). Remove it together with the last German text.
+      title={<span lang="de">Bevor Sie ein Dokument durchleuchten</span>}
       centered
       size="lg"
       withCloseButton={false}
       classNames={{ content: "cx-dialog", header: "cx-dialog-header", title: "cx-dialog-title" }}
     >
-      <div className="cx-dialog-body" tabIndex={-1} data-autofocus>
-        <p>
-          <strong>Schneller und vollständig privat</strong> geht es auf Ihrem eigenen Computer:
-          Dort verlässt das Dokument Ihren Computer nicht. Heute geht das mit der Anleitung auf
-          GitHub (für technisch Erfahrene), später mit einer Desktop-App.
-        </p>
-        <p>
-          Diese Web-Version läuft bei {HOST_NAME}. Ihr Dokument wird an einen Server von{" "}
-          {HOST_NAME} gesendet und dort verarbeitet; die App selbst speichert es nicht. Mit
-          „Zustimmen und fortfahren“ stimmen Sie den{" "}
-          <a className="cx-link-inline" href={HOST_TERMS_URL} target="_blank" rel="noopener noreferrer">
-            Nutzungsbedingungen<span className="cx-sr-only"> (öffnet in neuem Tab)</span>
-          </a>{" "}
-          und der{" "}
-          <a className="cx-link-inline" href={HOST_PRIVACY_URL} target="_blank" rel="noopener noreferrer">
-            Datenschutzerklärung<span className="cx-sr-only"> (öffnet in neuem Tab)</span>
-          </a>{" "}
-          von {HOST_NAME} zu.
-        </p>
-        <p className="cx-disclaimer">
-          <InfoIcon size={14} />
-          {DISCLAIMER_SHORT}
-        </p>
+      <div lang="de">
+        <div className="cx-dialog-body" tabIndex={-1} data-autofocus>
+          <p>
+            <strong>Schneller und vollständig privat</strong> geht es auf Ihrem eigenen Computer:
+            Dort verlässt das Dokument Ihren Computer nicht. Heute geht das mit der Anleitung auf
+            GitHub (für technisch Erfahrene), später mit einer Desktop-App.
+          </p>
+          <p>
+            Diese Web-Version läuft bei {HOST_NAME}. Ihr Dokument wird an einen Server von{" "}
+            {HOST_NAME} gesendet und dort verarbeitet; die App selbst speichert es nicht. Mit
+            „Zustimmen und fortfahren“ stimmen Sie den{" "}
+            <a className="cx-link-inline" href={HOST_TERMS_URL} target="_blank" rel="noopener noreferrer">
+              Nutzungsbedingungen<span className="cx-sr-only"> (öffnet in neuem Tab)</span>
+            </a>{" "}
+            und der{" "}
+            <a className="cx-link-inline" href={HOST_PRIVACY_URL} target="_blank" rel="noopener noreferrer">
+              Datenschutzerklärung<span className="cx-sr-only"> (öffnet in neuem Tab)</span>
+            </a>{" "}
+            von {HOST_NAME} zu.
+          </p>
+          <p className="cx-disclaimer">
+            <InfoIcon size={14} />
+            {DISCLAIMER_SHORT}
+          </p>
+        </div>
+        <Group gap="sm" mt="lg">
+          <Button onClick={onAgree}>Zustimmen und fortfahren</Button>
+          {/* To the download page, which explains both ways (no file to download yet). */}
+          <Button variant="default" onClick={onDownload}>
+            Lokal ausführen
+          </Button>
+        </Group>
       </div>
-      <Group gap="sm" mt="lg">
-        <Button onClick={onAgree}>Zustimmen und fortfahren</Button>
-        {/* To the download page, which explains both ways (no file to download yet). */}
-        <Button variant="default" onClick={onDownload}>
-          Lokal ausführen
-        </Button>
-      </Group>
     </Modal>
   );
 }

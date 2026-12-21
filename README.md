@@ -13,7 +13,8 @@
 Upload or paste the AGB of an online shop. Clause X-ray splits them into clauses and gives each
 clause one of 22 topics: payment, prices, delivery, withdrawal, warranty, liability, personal
 data, place of jurisdiction and more. The result is a map of the document. You can see what it
-covers and jump straight to the parts that matter to you. The app is in German.
+covers and jump straight to the parts that matter to you. The app is in German; an English
+interface is in progress (switch DE / EN in the header).
 
 **Not legal advice.** The topics come from a machine-learning model and can be wrong. Read the
 clauses yourself; the app only helps you find them.
@@ -81,6 +82,22 @@ and the development setup: [docs/app.md](docs/app.md).
 Details, error analysis and what the numbers mean: [docs/results.md](docs/results.md). Every
 problem we hit and how it was fixed: [docs/errors-and-fixes.md](docs/errors-and-fixes.md).
 Plans: [docs/app-plan.md](docs/app-plan.md).
+
+## Planned
+
+- **Topics overview:** after an analysis, all 22 topics in one list, each either with its
+  number of clauses and a link to them, or marked "not found".
+- **Data and sources page:** the datasets with source and licence, the labels with a short
+  description each, clauses per topic, and which sectors the data covers (the model is trained
+  on shops selling goods; services, software and rental contracts are not covered), so data
+  contributors know what exists.
+- **English interface** (in progress): the translation setup is in place, and the remaining
+  pages are translated one at a time, a good first contribution: see
+  [CONTRIBUTING.md](CONTRIBUTING.md#translating).
+
+More, with the reasons and what "done" means: [docs/app-plan.md](docs/app-plan.md) and
+[docs/new-topics-plan.md](docs/new-topics-plan.md). The app lists them under "Geplante
+Funktionen" (Planned features).
 
 ## Repository layout
 

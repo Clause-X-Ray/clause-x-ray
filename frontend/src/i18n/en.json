@@ -1,0 +1,67 @@
+{
+  "shell": {
+    "skipToMain": "Skip to content",
+    "toHomepage": ", to the start page",
+    "pagesNav": "Pages",
+    "howItWorks": "How it works",
+    "download": "Download the app",
+    "morePagesNav": "More pages",
+    "planned": "Planned features",
+    "disclaimerShort": "AI result, may contain errors. Not legal advice, no warranty.",
+    "opensInNewTab": " (opens in a new tab)",
+    "backToStart": "Back to the start page",
+    "star": "Star it on GitHub",
+    "starShort": "Star",
+    "starShortName": "Star on GitHub",
+    "contribute": "Contribute",
+    "updateTo": "Update to v{{version}}",
+    "updateOpensBrowser": " (opens the download page in your browser)"
+  },
+  "language": {
+    "switchLabel": "Language"
+  },
+  "pageTitle": {
+    "download": "Download the app",
+    "how": "How it works",
+    "planned": "Planned features"
+  },
+  "planned": {
+    "title": "Planned features",
+    "lead": "What the next versions are meant to bring. No dates.",
+    "status": {
+      "inProgress": "In progress",
+      "planned": "Planned"
+    },
+    "note": "Clause X-ray is an open project. Feedback, bug reports and contributions are welcome.",
+    "items": {
+      "newTopics": {
+        "title": "More clause topics",
+        "text": "Termination and contract term first, so that such clauses get a fitting topic too."
+      },
+      "english": {
+        "title": "English interface",
+        "text": "The app in English, switchable at the top right. Translated page by page; whatever is not translated yet appears in German. The legal notice (Impressum) and the privacy policy stay in German."
+      },
+      "topicsOverview": {
+        "title": "Topics overview",
+        "text": "After an analysis, all 22 topics in one list: the topics found with their number of clauses and a link to them, the others as “not found”."
+      },
+      "dataSources": {
+        "title": "Data and sources",
+        "text": "A page about the data behind the model: the datasets with source and licence, the topics with a one-line description each, clauses per topic, and which sectors are covered and which are not."
+      },
+      "readCarefully": {
+        "title": "Passages to read carefully, and your own notes",
+        "text": "Pointers to deadlines, renewals, fees and liability limits, always as a hint, never as a legal assessment; plus notes per clause that stay on your device."
+      },
+      "assistant": {
+        "title": "Small local AI assistant",
+        "text": "A small language model (LFM) that runs on your own computer and helps you read the terms. The text never leaves your computer."
+      },
+      "desktop": {
+        "title": "Desktop app",
+        "text": "For Windows and Linux, works fully offline."
+      }
+    }
+  }
+}

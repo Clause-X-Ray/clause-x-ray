@@ -2,10 +2,13 @@
 // (Zuerst lesen, Alle Themen, Nicht gefunden), the "Röntgenbild" document map in the
 // middle, the document on the right. The document stays in front: overview and map only
 // help to get to the right paragraph faster. Groups, labels and the completeness list come
-// from the API (app/topics.py), never from here.
+// from the API (app/topics.py), never from here. In the English interface, the topic and
+// group names are swapped for the English ones from core/topics.ts (German where none is
+// written yet); the rest of this view is not translated yet (CONTRIBUTING.md, "Translating").
 import { Button } from "@mantine/core";
 import { useMediaQuery } from "@mantine/hooks";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useTranslation } from "react-i18next";
 
 import {
   clauseNumber,
@@ -16,6 +19,7 @@ import {
   type ClassifyResult,
   type Group as TopicGroup,
 } from "./api";
+import { withTopicNames } from "./core/topics";
 import { HatchIcon, InfoIcon } from "./icons";
 import { DISCLAIMER_SHORT, processedWhere, type Deployment } from "./privacy";
 import { topicColor } from "./theme";
@@ -26,7 +30,11 @@ interface Props {
   onNew: () => void;
 }
 
-export function ResultView({ result, deployment, onNew }: Props) {
+export function ResultView({ result: apiResult, deployment, onNew }: Props) {
+  // Topic and group names in the interface language; everything else as the API sent it.
+  const { i18n } = useTranslation();
+  const lang = i18n.resolvedLanguage ?? "de";
+  const result = useMemo(() => withTopicNames(apiResult, lang), [apiResult, lang]);
   // Group id the document is filtered to, or null for the whole document.
   const [filter, setFilter] = useState<string | null>(null);
   // Clause whose details are open (also the one a jump link or the map jumped to).
@@ -80,8 +88,12 @@ export function ResultView({ result, deployment, onNew }: Props) {
     ...(where ? [where] : []),
   ].join(" · ");
 
+  // lang="de": not translated yet, so in the English interface this view stays marked as
+  // German for screen readers and browsers (CONTRIBUTING.md, "Translating"). Remove it
+  // together with the last German text. Until then, English topic names (core/topics.ts)
+  // shown here are inside this German region: a known, temporary mismatch.
   return (
-    <div className="cx-result">
+    <div className="cx-result" lang="de">
       {/* One h1 for the view, for screen readers and as the focus target after the upload;
           the mockup shows no visible page title here, the document is the content. */}
       <h1 id="page-title" tabIndex={-1} className="cx-sr-only">

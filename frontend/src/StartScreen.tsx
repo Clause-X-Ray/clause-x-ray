@@ -90,8 +90,11 @@ export function StartScreen({
     }
   };
 
+  // lang="de": not translated yet, so in the English interface this page stays marked as
+  // German for screen readers and browsers (CONTRIBUTING.md, "Translating"). Remove it
+  // together with the last German text.
   return (
-    <div className="cx-narrow">
+    <div className="cx-narrow" lang="de">
       <section>
         <Title order={1} id="page-title" tabIndex={-1}>
           AGB in Sekunden verstehen

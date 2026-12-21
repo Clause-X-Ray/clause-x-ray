@@ -6,6 +6,10 @@
 // The notice says what the click does before it is clicked: about 110 MB, loaded once from
 // Hugging Face, which sees the IP address, then kept in this browser. A stored model is
 // started from the cache without asking; a small line then says so and offers to remove it.
+//
+// Every state's root carries lang="de": not translated yet, so in the English interface the
+// panel stays marked as German for screen readers and browsers, also once the start screen
+// around it is translated (CONTRIBUTING.md, "Translating"). Remove it with the translation.
 import { Button, Progress } from "@mantine/core";
 
 import type { ModelState } from "./browser/client";
@@ -34,13 +38,13 @@ export function ModelPanel({ state, onDownload, onRemove }: Props) {
   switch (state.kind) {
     case "checking":
       return (
-        <p className="cx-note" role="status">
+        <p className="cx-note" role="status" lang="de">
           Prüfe, ob das Modell bereits in diesem Browser gespeichert ist …
         </p>
       );
     case "absent":
       return (
-        <div className="cx-notice" role="region" aria-label="Modell herunterladen">
+        <div className="cx-notice" lang="de" role="region" aria-label="Modell herunterladen">
           <InfoIcon />
           <div>
             <p className="cx-notice-title">Zuerst das Modell herunterladen</p>
@@ -58,7 +62,7 @@ export function ModelPanel({ state, onDownload, onRemove }: Props) {
     case "downloading": {
       const pct = state.total > 0 ? Math.min(100, (100 * state.loaded) / state.total) : 0;
       return (
-        <div className="cx-notice" role="status" aria-live="polite">
+        <div className="cx-notice" lang="de" role="status" aria-live="polite">
           <InfoIcon />
           <div style={{ flex: 1 }}>
             <p className="cx-notice-title">Modell wird heruntergeladen …</p>
@@ -72,13 +76,13 @@ export function ModelPanel({ state, onDownload, onRemove }: Props) {
     }
     case "loading":
       return (
-        <p className="cx-note" role="status">
+        <p className="cx-note" role="status" lang="de">
           Modell wird aus dem Browser-Speicher geladen …
         </p>
       );
     case "ready":
       return (
-        <p className="cx-note" role="status">
+        <p className="cx-note" role="status" lang="de">
           Modell geladen{state.bytes > 0 ? <> ({megabytes(state.bytes)} in diesem Browser gespeichert)</> : null}.{" "}
           <button type="button" className="cx-link" onClick={onRemove}>
             Modell aus dem Browser entfernen
@@ -87,7 +91,7 @@ export function ModelPanel({ state, onDownload, onRemove }: Props) {
       );
     case "error":
       return (
-        <div className="cx-notice" data-tone="error" role="alert">
+        <div className="cx-notice" lang="de" data-tone="error" role="alert">
           <InfoIcon />
           <div>
             <p className="cx-notice-title">Das Modell ist nicht bereit</p>
@@ -98,7 +102,7 @@ export function ModelPanel({ state, onDownload, onRemove }: Props) {
       );
     case "unsupported":
       return (
-        <div className="cx-notice" data-tone="error" role="alert">
+        <div className="cx-notice" lang="de" data-tone="error" role="alert">
           <InfoIcon />
           <div>
             <p className="cx-notice-title">Das Modell kann hier nicht laufen</p>

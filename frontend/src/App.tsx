@@ -11,11 +11,19 @@
 // it shows "Update auf vX", a link that opens the release page in the user's browser. The
 // app itself never downloads or installs an update.
 //
+// Texts of the shell (header, footer, skip link, tab titles) come from i18n/*.json ("shell",
+// "pageTitle"); the language switch sits in the header. Impressum and Datenschutz stay German
+// in both languages (see LegalPages.tsx), so their link texts and tab titles are not keys.
+//
 // The browser build (VITE_CLAUSE_XRAY_DEPLOYMENT=browser, docs/app-plan.md step 5b) has no
 // backend: no /api/health call, the version comes from pyproject.toml at build time, the
 // limits from core/analyse.ts, and documents go to the in-browser model (browser/), which
 // the user downloads once with the button in ModelPanel. No consent dialog: nothing is sent.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useTranslation } from "react-i18next";
+
+// Side effect: sets up i18next before the first render (also when a test renders App).
+import "./i18n";
 
 import {
   classifyFile,
@@ -37,11 +45,12 @@ import { hasStoredConsent, storeConsent } from "./consent";
 import { DownloadPage } from "./DownloadPage";
 import { ContributeLink, GitHubStarLink } from "./ExternalLinks";
 import { HowItWorksPage } from "./HowItWorksPage";
+import { LanguageSwitch } from "./LanguageSwitch";
 import { ImpressumPage, PrivacyPage } from "./LegalPages";
 import { DownloadIcon, HelpIcon, LogoMark } from "./icons";
 import { RELEASE_PAGE_PREFIX, WEBSITE_LABEL, WEBSITE_URL } from "./links";
 import { PlannedPage } from "./PlannedPage";
-import { deploymentOf, DISCLAIMER_SHORT } from "./privacy";
+import { deploymentOf } from "./privacy";
 import { ResultView } from "./ResultView";
 import { StartScreen, type Backend } from "./StartScreen";
 
@@ -54,14 +63,14 @@ const PAGE_HASH: Record<Page, string> = {
   impressum: "#impressum",
   privacy: "#datenschutz",
 };
-const PAGE_TITLE: Record<Page, string> = {
-  app: "Clause X-ray",
-  download: "App herunterladen · Clause X-ray",
-  how: "So funktioniert es · Clause X-ray",
-  planned: "Geplante Funktionen · Clause X-ray",
-  impressum: "Impressum · Clause X-ray",
-  privacy: "Datenschutzerklärung · Clause X-ray",
-};
+// Tab titles. The legal pages are German only, so their titles are too.
+const LEGAL_TITLE = { impressum: "Impressum", privacy: "Datenschutzerklärung" } as const;
+function usePageTitle(page: Page): string {
+  const { t } = useTranslation();
+  if (page === "app") return "Clause X-ray";
+  const name = page === "impressum" || page === "privacy" ? LEGAL_TITLE[page] : t(`pageTitle.${page}`);
+  return `${name} · Clause X-ray`;
+}
 
 function pageOf(hash: string): Page {
   const found = (Object.keys(PAGE_HASH) as Page[]).find((p) => p !== "app" && PAGE_HASH[p] === hash);
@@ -89,6 +98,8 @@ function useHash(): [string, (h: string) => void] {
   return [hash, go];
 }
 
+// The "unreachable" messages are shown on the start screen and move to the translation
+// files together with StartScreen.tsx (still German, see CONTRIBUTING.md, "Translating").
 const SERVER_BACKEND: Backend = {
   classifyText,
   classifyFile,
@@ -113,8 +124,10 @@ interface Props {
 }
 
 export function App({ browser = IS_BROWSER_BUILD, model: givenModel }: Props = {}) {
+  const { t } = useTranslation();
   const [hash, go] = useHash();
   const page = pageOf(hash);
+  const pageTitle = usePageTitle(page);
   // The result lives in memory only: reloading the page forgets the document.
   const [result, setResult] = useState<ClassifyResult | null>(null);
   // Pasted text lives here, not in the start screen, so "Neues Dokument" brings it back for
@@ -166,13 +179,18 @@ export function App({ browser = IS_BROWSER_BUILD, model: givenModel }: Props = {
       ? update.url
       : null;
 
+  // The tab title follows the page and the language.
+  useEffect(() => {
+    document.title = pageTitle;
+  }, [pageTitle]);
+
   // After a view change, move focus to the new view's heading (id "page-title"), so
-  // keyboard and screen reader users start at the top of what they asked for, and set the
-  // tab title. Not on the first render: a fresh page load keeps the browser's focus.
+  // keyboard and screen reader users start at the top of what they asked for. Not on the
+  // first render: a fresh page load keeps the browser's focus. Not on a language switch
+  // either: focus stays on the switch.
   const view = page === "app" ? (result ? "result" : "start") : page;
   const firstRender = useRef(true);
   useEffect(() => {
-    document.title = PAGE_TITLE[page];
     if (firstRender.current) {
       firstRender.current = false;
       return;
@@ -227,7 +245,7 @@ export function App({ browser = IS_BROWSER_BUILD, model: givenModel }: Props = {
     <div className="cx-page">
       <BackgroundGrid />
       <a className="cx-skip" href="#main" onClick={skipToMain}>
-        Zum Inhalt springen
+        {t("shell.skipToMain")}
       </a>
       <header className="cx-header" ref={headerRef}>
         <div className="cx-bar">
@@ -235,38 +253,42 @@ export function App({ browser = IS_BROWSER_BUILD, model: givenModel }: Props = {
             <LogoMark size={24} />
             <span>Clause X-ray</span>
             {version && <span className="cx-mono cx-version">{version}</span>}
-            <span className="cx-sr-only">, zur Startseite</span>
+            <span className="cx-sr-only">{t("shell.toHomepage")}</span>
           </button>
-          <nav className="cx-header-actions" aria-label="Seiten">
-            <a
-              className="cx-button"
-              href={PAGE_HASH.how}
-              aria-current={page === "how" ? "page" : undefined}
-            >
-              <HelpIcon />
-              {/* On phones only the icon shows; the text stays for screen readers. */}
-              <span className="cx-btn-label">So funktioniert es</span>
-            </a>
-            <GitHubStarLink compact />
-            {desktop ? (
-              updateUrl && (
-                <a className="cx-button cx-button-update" href={updateUrl} target="_blank" rel="noopener noreferrer">
-                  <DownloadIcon />
-                  <span className="cx-btn-label">Update auf v{update?.latest}</span>
-                  <span className="cx-sr-only"> (öffnet die Download-Seite im Browser)</span>
-                </a>
-              )
-            ) : (
+          {/* Page links, then the language switch (not a page, so outside the nav). */}
+          <div className="cx-header-tools">
+            <nav className="cx-header-actions" aria-label={t("shell.pagesNav")}>
               <a
                 className="cx-button"
-                href={PAGE_HASH.download}
-                aria-current={page === "download" ? "page" : undefined}
+                href={PAGE_HASH.how}
+                aria-current={page === "how" ? "page" : undefined}
               >
-                <DownloadIcon />
-                <span className="cx-btn-label">App herunterladen</span>
+                <HelpIcon />
+                {/* On phones only the icon shows; the text stays for screen readers. */}
+                <span className="cx-btn-label">{t("shell.howItWorks")}</span>
               </a>
-            )}
-          </nav>
+              <GitHubStarLink compact />
+              {desktop ? (
+                updateUrl && (
+                  <a className="cx-button cx-button-update" href={updateUrl} target="_blank" rel="noopener noreferrer">
+                    <DownloadIcon />
+                    <span className="cx-btn-label">{t("shell.updateTo", { version: update?.latest })}</span>
+                    <span className="cx-sr-only">{t("shell.updateOpensBrowser")}</span>
+                  </a>
+                )
+              ) : (
+                <a
+                  className="cx-button"
+                  href={PAGE_HASH.download}
+                  aria-current={page === "download" ? "page" : undefined}
+                >
+                  <DownloadIcon />
+                  <span className="cx-btn-label">{t("shell.download")}</span>
+                </a>
+              )}
+            </nav>
+            <LanguageSwitch />
+          </div>
         </div>
       </header>
 
@@ -328,24 +350,26 @@ export function App({ browser = IS_BROWSER_BUILD, model: givenModel }: Props = {
           <p>
             Clause X-ray {version && <span className="cx-mono">{version}</span>} ·{" "}
             <a className="cx-link-inline" href={PAGE_HASH.how}>
-              {DISCLAIMER_SHORT}
+              {t("shell.disclaimerShort")}
             </a>{" "}
             ·{" "}
-            <a className="cx-link-inline" href={PAGE_HASH.impressum}>
+            {/* German in both languages, like the pages they open: lang="de" lets screen
+                readers pronounce them as German when the rest is English. */}
+            <a className="cx-link-inline" href={PAGE_HASH.impressum} lang="de">
               Impressum
             </a>{" "}
             ·{" "}
-            <a className="cx-link-inline" href={PAGE_HASH.privacy}>
+            <a className="cx-link-inline" href={PAGE_HASH.privacy} lang="de">
               Datenschutz
             </a>
           </p>
-          <nav className="cx-footer-links" aria-label="Weitere Seiten">
+          <nav className="cx-footer-links" aria-label={t("shell.morePagesNav")}>
             <a className="cx-link" href={PAGE_HASH.planned}>
-              Geplante Funktionen
+              {t("shell.planned")}
             </a>
             <a className="cx-link" href={WEBSITE_URL} target="_blank" rel="noopener noreferrer">
               {WEBSITE_LABEL}
-              <span className="cx-sr-only"> (öffnet in neuem Tab)</span>
+              <span className="cx-sr-only">{t("shell.opensInNewTab")}</span>
             </a>
             <ContributeLink compact />
           </nav>

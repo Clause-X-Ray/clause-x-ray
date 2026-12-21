@@ -1,0 +1,67 @@
+{
+  "shell": {
+    "skipToMain": "Zum Inhalt springen",
+    "toHomepage": ", zur Startseite",
+    "pagesNav": "Seiten",
+    "howItWorks": "So funktioniert es",
+    "download": "App herunterladen",
+    "morePagesNav": "Weitere Seiten",
+    "planned": "Geplante Funktionen",
+    "disclaimerShort": "KI-Ergebnis, kann Fehler enthalten. Keine Rechtsberatung, ohne Gewähr.",
+    "opensInNewTab": " (öffnet in neuem Tab)",
+    "backToStart": "Zurück zur Startseite",
+    "star": "Auf GitHub einen Stern geben",
+    "starShort": "Stern geben",
+    "starShortName": "Stern geben auf GitHub",
+    "contribute": "Mitwirken",
+    "updateTo": "Update auf v{{version}}",
+    "updateOpensBrowser": " (öffnet die Download-Seite im Browser)"
+  },
+  "language": {
+    "switchLabel": "Sprache"
+  },
+  "pageTitle": {
+    "download": "App herunterladen",
+    "how": "So funktioniert es",
+    "planned": "Geplante Funktionen"
+  },
+  "planned": {
+    "title": "Geplante Funktionen",
+    "lead": "Was die nächsten Versionen bringen sollen. Ohne Termine.",
+    "status": {
+      "inProgress": "In Arbeit",
+      "planned": "Geplant"
+    },
+    "note": "Clause X-ray ist ein offenes Projekt. Hinweise, Fehlerberichte und Beiträge sind willkommen.",
+    "items": {
+      "newTopics": {
+        "title": "Weitere Klauselthemen",
+        "text": "Zuerst Kündigung und Vertragslaufzeit, damit auch solche Klauseln ein passendes Thema bekommen."
+      },
+      "english": {
+        "title": "Englische Oberfläche",
+        "text": "Die App auf Englisch, umschaltbar oben rechts. Seite für Seite übersetzt; was noch nicht übersetzt ist, erscheint auf Deutsch. Impressum und Datenschutzerklärung bleiben deutsch."
+      },
+      "topicsOverview": {
+        "title": "Themenübersicht",
+        "text": "Nach der Auswertung alle 22 Themen in einer Liste: gefundene Themen mit der Zahl ihrer Klauseln und einem Link dorthin, die übrigen als „nicht gefunden“."
+      },
+      "dataSources": {
+        "title": "Daten und Quellen",
+        "text": "Eine Seite zu den Daten hinter dem Modell: Datensätze mit Quelle und Lizenz, die Themen mit je einer kurzen Beschreibung, Klauseln pro Thema und welche Branchen abgedeckt sind und welche nicht."
+      },
+      "readCarefully": {
+        "title": "Stellen zum genauen Lesen und eigene Notizen",
+        "text": "Hinweise auf Fristen, Verlängerungen, Gebühren und Haftungsgrenzen, immer als Hinweis, nie als rechtliche Bewertung; dazu Notizen pro Klausel, die auf Ihrem Gerät bleiben."
+      },
+      "assistant": {
+        "title": "Kleiner lokaler KI-Assistent",
+        "text": "Ein kleines Sprachmodell (LFM), das direkt auf Ihrem Computer läuft und beim Lesen der AGB hilft. Der Text verlässt dabei den Computer nicht."
+      },
+      "desktop": {
+        "title": "Desktop-App",
+        "text": "Für Windows und Linux, läuft vollständig offline."
+      }
+    }
+  }
+}

@@ -2,9 +2,9 @@
 
 Upload the AGB of an online shop, see every clause tagged with its topic and jump to the parts that matter. Everything runs on your computer: the model is loaded from disk, the page loads nothing from the internet, and uploaded text is never saved or logged. Plan and later steps: [app-plan.md](app-plan.md).
 
-The UI is German (formal "Sie"), and so are the topic names and every message the API returns to the user. The design follows the Stitch design system ("Radiograph Legal Reader"): flat, system fonts, light and dark following the system setting. Pages: start, result (overview, the "Röntgenbild" document map, the clauses), "So funktioniert es", "Geplante Funktionen", "App herunterladen".
+The UI is German (formal "Sie"), and so are the topic names and every message the API returns to the user. An English interface is in progress ([app-plan.md](app-plan.md), step 11): a DE / EN switch in the header, German by default and as the fallback for anything not translated yet; Impressum and Datenschutzerklärung stay German. The design follows the Stitch design system ("Radiograph Legal Reader"): flat, system fonts, light and dark following the system setting. Pages: start, result (overview, the "Röntgenbild" document map, the clauses), "So funktioniert es", "Geplante Funktionen", "App herunterladen".
 
-**Disclaimer.** The results come from a machine-learning model and can be wrong. A short form ("KI-Ergebnis, kann Fehler enthalten. Keine Rechtsberatung, ohne Gewähr.") stands under the start button, above the clauses of a result and in the footer (linked to "So funktioniert es"); the full text ("ohne Gewähr", no liability as far as legally permitted) is in the section "Grenzen und Haftung" there. Both live in `frontend/src/privacy.tsx`. The wording has not been checked by a lawyer.
+**Disclaimer.** The results come from a machine-learning model and can be wrong. A short form ("KI-Ergebnis, kann Fehler enthalten. Keine Rechtsberatung, ohne Gewähr.") stands under the start button, above the clauses of a result and in the footer (linked to "So funktioniert es"); the full text ("ohne Gewähr", no liability as far as legally permitted) is in the section "Grenzen und Haftung" there. Both live in `frontend/src/privacy.tsx`; the footer already takes its copy (German and English) from `frontend/src/i18n/`. The wording has not been checked by a lawyer.
 
 ## Run the app with Docker
 
@@ -197,4 +197,5 @@ cd frontend && npm run build      # type-check (tsc) and production build
 | Privacy statements per deployment mode, and the disclaimer | `frontend/src/privacy.tsx` |
 | External links (GitHub, contributing guide, omartra.de, AGB-DE) | `frontend/src/links.ts` |
 | Planned features list | `frontend/src/PlannedPage.tsx` (from app-plan.md and new-topics-plan.md) |
+| Interface texts (German, English), language switch | `frontend/src/i18n/`, `frontend/src/LanguageSwitch.tsx`; how to translate: CONTRIBUTING.md, "Translating" |
 | Tests | `tests/test_app.py`, `tests/test_desktop.py` |
